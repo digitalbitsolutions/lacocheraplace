@@ -112,7 +112,7 @@ export default function Index() {
                                 )}
                               </Text>
                               <Button
-                                url={`/app/requests/${encodeURIComponent(request.id)}`}
+                                url={`/app/requests/${encodeURIComponent(request.handle)}`}
                               >
                                 Ver detalle
                               </Button>

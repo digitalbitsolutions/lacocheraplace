@@ -19,7 +19,7 @@ model Session {
   shop                String
   state               String
   isOnline            Boolean   @default(false)
-  scope               String?
+  scope               String?   @db.Text
   expires             DateTime?
   accessToken         String
   userId              BigInt?
@@ -32,6 +32,45 @@ model Session {
   emailVerified       Boolean?  @default(false)
   refreshToken        String?
   refreshTokenExpires DateTime?
+}
+
+model ProviderPortalInvite {
+  id                String   @id @default(cuid())
+  applicationId     String   @unique
+  applicationHandle String   @unique
+  email             String
+  tokenHash         String   @unique @db.Char(64)
+  expiresAt         DateTime
+  acceptedAt        DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([email])
+}
+
+model ProviderPortalSession {
+  id                String   @id @default(cuid())
+  applicationHandle String
+  email             String
+  tokenHash         String   @unique @db.Char(64)
+  expiresAt         DateTime
+  createdAt         DateTime @default(now())
+
+  @@index([applicationHandle])
+  @@index([email])
+}
+
+// Metaobject definitions are limited to 40 fields by Shopify, so the stable
+// Customer identity and provider authorization belong in the app database.
+model ProviderCustomerAuthorization {
+  id                String   @id @default(cuid())
+  applicationHandle String   @unique
+  customerId        String   @unique
+  email             String
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([email])
 }
 
 enum VehicleFamily {

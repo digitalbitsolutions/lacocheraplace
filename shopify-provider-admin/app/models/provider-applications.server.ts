@@ -6,6 +6,7 @@ type GraphqlAdmin = {
     },
   ) => Promise<Response>;
 };
+import db from "../db.server";
 
 export const PROVIDER_APPLICATION_REQUEST_TYPE =
   "provider_application_request";
@@ -96,6 +97,8 @@ export interface ProviderApplicationRecord {
   reviewedByEmail: string;
   providerProfileHandle: string;
   providerProfileId: string;
+  inviteStatus: string;
+  inviteSentAt: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -228,36 +231,6 @@ function buildSubmissionId() {
   return `provider-${stamp}-${random}`;
 }
 
-function normalizeTaxId(value: string) {
-  return (value || "").replace(/\s+/g, "").toUpperCase();
-}
-
-function normalizeBankAccount(value: string) {
-  return (value || "").replace(/[\s-]+/g, "").toUpperCase();
-}
-
-function isValidHttpUrl(value: string) {
-  try {
-    const url = new URL(value);
-    return url.protocol === "http:" || url.protocol === "https:";
-  } catch {
-    return false;
-  }
-}
-
-function isValidPeruvianBankAccount(value: string) {
-  const account = normalizeBankAccount(value);
-  // CCI has 20 digits. Domestic account formats vary by bank, so accept
-  // numeric account numbers from 8 to 20 digits without pretending to verify
-  // ownership or bank-specific check digits.
-  return /^\d{8,20}$/.test(account);
-}
-
-function isValidPeruvianTaxId(value: string) {
-  const taxId = normalizeTaxId(value);
-  return /^\d{8}$/.test(taxId) || /^\d{11}$/.test(taxId);
-}
-
 function parseListValue(value: string | null | undefined) {
   if (!value) return [];
 
@@ -360,6 +333,8 @@ function parseApplicationNode(node: MetaobjectNode): ProviderApplicationRecord {
     reviewedByEmail: fieldValue(fields, "reviewed_by_email"),
     providerProfileHandle: fieldValue(fields, "provider_profile_handle"),
     providerProfileId: fieldValue(fields, "provider_profile_id"),
+    inviteStatus: fieldValue(fields, "invite_status"),
+    inviteSentAt: fieldValue(fields, "invite_sent_at"),
     createdAt: "",
     updatedAt: "",
   };
@@ -524,121 +499,11 @@ export function validateProviderApplicationSubmission(
 ) {
   const errors: Record<string, string> = {};
 
-  const requiredFields: Array<[keyof ProviderApplicationSubmission, string]> = [
-    ["displayName", "Nombre comercial"],
-    ["legalName", "Nombre legal o razon social"],
-    ["catalogVendorName", "Nombre en catalogo"],
-    ["contactName", "Persona de contacto"],
-    ["email", "Correo electronico"],
-    ["phone", "Telefono"],
-    ["whatsapp", "WhatsApp"],
-    ["addressLine1", "Direccion principal"],
-    ["city", "Ciudad"],
-    ["postalCode", "Codigo postal"],
-    ["provinceOrRegion", "Provincia o region"],
-    ["country", "Pais"],
-    ["accountHolder", "Titular de la cuenta"],
-    ["taxId", "RUC o DNI"],
-    ["iban", "CCI o numero de cuenta"],
-    ["bankName", "Banco"],
-    ["bankCountry", "Pais de la cuenta"],
-    ["description", "Descripcion"],
-    ["openingHours", "Horarios"],
-    ["logoSourceUrl", "Logo"],
-  ];
-
-  requiredFields.forEach(([key, label]) => {
-    if (!String(payload[key] || "").trim()) {
-      errors[String(key)] = `${label} es obligatorio.`;
-    }
-  });
-
   const email = String(payload.email || "").trim();
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  if (!email) {
+    errors.email = "Correo electronico es obligatorio.";
+  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     errors.email = "Introduce un correo electronico valido.";
-  }
-
-  const country = String(payload.country || "")
-    .trim()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase();
-  if (country && country !== "peru") {
-    errors.country = "El registro de proveedores solo admite direcciones de Peru.";
-  }
-
-  const taxId = String(payload.taxId || "").trim();
-  if (taxId && !isValidPeruvianTaxId(taxId)) {
-    errors.taxId = "Introduce un RUC de 11 digitos o un DNI de 8 digitos.";
-  }
-
-  const iban = String(payload.iban || "").trim();
-  if (iban && !isValidPeruvianBankAccount(iban)) {
-    errors.iban = "Introduce un CCI o numero de cuenta valido (8 a 20 digitos).";
-  }
-
-  const openingHours = String(payload.openingHours || "").trim();
-  if (openingHours.startsWith("{")) {
-    try {
-      const schedule = JSON.parse(openingHours) as {
-        version?: number;
-        timezone?: string;
-        days?: Array<{ day?: string; enabled?: boolean; periods?: Array<{ opens?: string; closes?: string }> }>;
-      };
-      const hasInvalidPeriod = !Array.isArray(schedule.days) || schedule.version !== 1 || schedule.timezone !== "America/Lima" ||
-        schedule.days.some((day) => day.enabled && (!day.periods?.length || day.periods.length > 2 || day.periods.some((period) => !/^\d{2}:\d{2}$/.test(period.opens || "") || !/^\d{2}:\d{2}$/.test(period.closes || "") || (period.opens || "") >= (period.closes || "")) || (day.periods.length === 2 && (day.periods[0].closes || "") >= (day.periods[1].opens || ""))));
-      if (hasInvalidPeriod || !schedule.days.some((day) => day.enabled)) {
-        errors.openingHours = "El horario estructurado no es valido.";
-      }
-    } catch {
-      errors.openingHours = "El horario estructurado debe ser JSON valido.";
-    }
-  }
-
-  const optionalUrls: Array<[keyof ProviderApplicationSubmission, string]> = [
-    ["websiteUrl", "Sitio web"],
-    ["instagramUrl", "Instagram"],
-    ["facebookUrl", "Facebook"],
-    ["tiktokUrl", "TikTok"],
-    ["youtubeUrl", "YouTube"],
-    ["logoSourceUrl", "URL del logo"],
-  ];
-
-  optionalUrls.forEach(([key, label]) => {
-    const value = String(payload[key] || "").trim();
-    if (value && !isValidHttpUrl(value)) {
-      errors[String(key)] = `${label} debe ser una URL valida completa.`;
-    }
-  });
-
-  const galleryValue = String(payload.gallerySourceUrls || "").trim();
-  if (galleryValue) {
-    const galleryUrls = galleryValue
-      .split("\n")
-      .map((line) => line.trim())
-      .filter(Boolean);
-    const invalidLine = galleryUrls.find((line) => !isValidHttpUrl(line));
-
-    if (invalidLine) {
-      errors.gallerySourceUrls =
-        "Cada URL de galeria debe ser valida y empezar por http:// o https://.";
-    } else if (galleryUrls.length > 6) {
-      errors.gallerySourceUrls = "El book admite hasta 6 imagenes.";
-    }
-  }
-
-  const categories = Array.isArray(payload.serviceCategories)
-    ? payload.serviceCategories.map((item) => String(item).trim()).filter(Boolean)
-    : [];
-
-  if (!categories.length) {
-    errors.serviceCategories =
-      "Debes seleccionar al menos una categoria de servicio.";
-  }
-
-  if (!payload.consentAccepted) {
-    errors.consentAccepted =
-      "Debes aceptar la revision manual antes de enviar la solicitud.";
   }
 
   return {
@@ -751,12 +616,13 @@ export async function createProviderApplicationRequest(
 ) {
   await ensureProviderApplicationRequestDefinition(admin);
 
-  const baseSlug = slugify(payload.displayName || payload.legalName);
-  if (!baseSlug) {
-    throw new Error(
-      "No pudimos generar el identificador del proveedor a partir del nombre.",
-    );
+  const email = String(payload.email || "").trim().toLowerCase();
+  const existingRequest = await findProviderApplicationRequestByEmail(admin, email);
+  if (existingRequest) {
+    throw new Error("Ya existe una solicitud de proveedor para este correo.");
   }
+  const pendingValue = "Pendiente de completar por el proveedor";
+  const baseSlug = slugify(email.split("@")[0]) || "proveedor";
 
   const submissionId = buildSubmissionId();
   const providerSlug = `${baseSlug}-${submissionId.slice(-6)}`;
@@ -764,37 +630,40 @@ export async function createProviderApplicationRequest(
     submissionId,
     status: "pending" as RequestStatus,
     providerSlug,
-    displayName: payload.displayName.trim(),
-    legalName: payload.legalName.trim(),
-    catalogVendorName: payload.catalogVendorName.trim(),
-    contactName: payload.contactName.trim(),
-    email: payload.email.trim(),
-    phone: payload.phone.trim(),
-    whatsapp: payload.whatsapp.trim(),
-    addressLine1: payload.addressLine1.trim(),
-    addressLine2: payload.addressLine2.trim(),
-    city: payload.city.trim(),
-    postalCode: payload.postalCode.trim(),
-    provinceOrRegion: payload.provinceOrRegion.trim(),
-    country: payload.country.trim(),
-    googlePlaceId: payload.googlePlaceId.trim(),
-    latitude: String(payload.latitude || "").trim(),
-    longitude: String(payload.longitude || "").trim(),
-    accountHolder: payload.accountHolder.trim(),
-    taxId: normalizeTaxId(payload.taxId),
-    iban: normalizeBankAccount(payload.iban),
-    bankName: payload.bankName.trim(),
-    bankCountry: payload.bankCountry.trim(),
-    serviceCategories: payload.serviceCategories,
-    description: payload.description.trim(),
-    openingHours: payload.openingHours.trim(),
-    websiteUrl: payload.websiteUrl.trim(),
-    instagramUrl: payload.instagramUrl.trim(),
-    facebookUrl: payload.facebookUrl.trim(),
-    tiktokUrl: payload.tiktokUrl.trim(),
-    youtubeUrl: payload.youtubeUrl.trim(),
-    logoSourceUrl: payload.logoSourceUrl.trim(),
-    gallerySourceUrls: payload.gallerySourceUrls.trim(),
+    displayName: `Solicitud de acceso · ${email}`,
+    legalName: pendingValue,
+    catalogVendorName: pendingValue,
+    contactName: pendingValue,
+    email,
+    phone: pendingValue,
+    whatsapp: pendingValue,
+    addressLine1: pendingValue,
+    // This legacy metaobject field is already marked required in Shopify.  The
+    // public access form deliberately does not collect an address, so retain a
+    // harmless placeholder until the approved provider completes their profile.
+    addressLine2: pendingValue,
+    city: pendingValue,
+    postalCode: pendingValue,
+    provinceOrRegion: pendingValue,
+    country: pendingValue,
+    googlePlaceId: "",
+    latitude: "",
+    longitude: "",
+    accountHolder: pendingValue,
+    taxId: pendingValue,
+    iban: pendingValue,
+    bankName: pendingValue,
+    bankCountry: pendingValue,
+    serviceCategories: ["pending_profile_completion"],
+    description: pendingValue,
+    openingHours: pendingValue,
+    websiteUrl: "",
+    instagramUrl: "",
+    facebookUrl: "",
+    tiktokUrl: "",
+    youtubeUrl: "",
+    logoSourceUrl: "",
+    gallerySourceUrls: "",
     declineReason: "",
     submittedAt: new Date().toISOString(),
     reviewedAt: "",
@@ -852,31 +721,42 @@ export async function createProviderApplicationRequest(
 export async function listProviderApplicationRequests(admin: GraphqlAdmin) {
   await ensureProviderApplicationRequestDefinition(admin);
 
-  const data = await shopifyGraphql<{
-    metaobjects: {
-      nodes: MetaobjectNode[];
-    };
-  }>(
-    admin,
-    `#graphql
-      query ListProviderApplicationRequests($type: String!) {
-        metaobjects(type: $type, first: 100) {
-          nodes {
-            id
-            handle
-            displayName
-            fields {
-              key
-              value
-              type
+  const nodes: MetaobjectNode[] = [];
+  let after: string | null = null;
+
+  do {
+    const data = await shopifyGraphql<{
+      metaobjects: {
+        nodes: MetaobjectNode[];
+        pageInfo: { hasNextPage: boolean; endCursor: string | null };
+      };
+    }>(
+      admin,
+      `#graphql
+        query ListProviderApplicationRequests($type: String!, $after: String) {
+          metaobjects(type: $type, first: 100, after: $after) {
+            pageInfo { hasNextPage endCursor }
+            nodes {
+              id
+              handle
+              displayName
+              fields {
+                key
+                value
+                type
+              }
             }
           }
-        }
-      }`,
-    { type: PROVIDER_APPLICATION_REQUEST_TYPE },
-  );
+        }`,
+      { type: PROVIDER_APPLICATION_REQUEST_TYPE, after },
+    );
+    nodes.push(...data.metaobjects.nodes);
+    after = data.metaobjects.pageInfo.hasNextPage
+      ? data.metaobjects.pageInfo.endCursor
+      : null;
+  } while (after);
 
-  return data.metaobjects.nodes
+  return nodes
     .map(parseApplicationNode)
     .sort((left, right) => {
       const leftDate = new Date(left.reviewedAt || left.submittedAt).getTime();
@@ -885,34 +765,55 @@ export async function listProviderApplicationRequests(admin: GraphqlAdmin) {
     });
 }
 
+export async function findProviderApplicationRequestByEmail(
+  admin: GraphqlAdmin,
+  email: string,
+) {
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!normalizedEmail) return null;
+
+  const requests = await listProviderApplicationRequests(admin);
+  return requests.find((request) => request.email.trim().toLowerCase() === normalizedEmail) || null;
+}
+
 export async function listApprovedProviderProfiles(admin: GraphqlAdmin) {
   await ensureProviderProfileDefinition(admin);
+  const nodes: MetaobjectNode[] = [];
+  let after: string | null = null;
 
-  const data = await shopifyGraphql<{
-    metaobjects: {
-      nodes: MetaobjectNode[];
-    };
-  }>(
-    admin,
-    `#graphql
-      query ListProviderProfiles($type: String!) {
-        metaobjects(type: $type, first: 100) {
-          nodes {
-            id
-            handle
-            displayName
-            fields {
-              key
-              value
-              type
+  do {
+    const data = await shopifyGraphql<{
+      metaobjects: {
+        nodes: MetaobjectNode[];
+        pageInfo: { hasNextPage: boolean; endCursor: string | null };
+      };
+    }>(
+      admin,
+      `#graphql
+        query ListProviderProfiles($type: String!, $after: String) {
+          metaobjects(type: $type, first: 100, after: $after) {
+            pageInfo { hasNextPage endCursor }
+            nodes {
+              id
+              handle
+              displayName
+              fields {
+                key
+                value
+                type
+              }
             }
           }
-        }
-      }`,
-    { type: PROVIDER_PROFILE_TYPE },
-  );
+        }`,
+      { type: PROVIDER_PROFILE_TYPE, after },
+    );
+    nodes.push(...data.metaobjects.nodes);
+    after = data.metaobjects.pageInfo.hasNextPage
+      ? data.metaobjects.pageInfo.endCursor
+      : null;
+  } while (after);
 
-  return data.metaobjects.nodes
+  return nodes
     .map(parseProviderProfileNode)
     .filter((profile) => profile.status === "approved");
 }
@@ -986,6 +887,126 @@ export async function getProviderApplicationRequest(
   return data.metaobject ? parseApplicationNode(data.metaobject) : null;
 }
 
+export async function getProviderApplicationRequestByHandle(
+  admin: GraphqlAdmin,
+  handle: string,
+) {
+  await ensureProviderApplicationRequestDefinition(admin);
+
+  const data = await shopifyGraphql<{
+    metaobjectByHandle: MetaobjectNode | null;
+  }>(
+    admin,
+    `#graphql
+      query ProviderApplicationRequestByHandle($handle: MetaobjectHandleInput!) {
+        metaobjectByHandle(handle: $handle) {
+          id
+          handle
+          displayName
+          fields {
+            key
+            value
+            type
+          }
+        }
+      }`,
+    {
+      handle: {
+        type: PROVIDER_APPLICATION_REQUEST_TYPE,
+        handle,
+      },
+    },
+  );
+
+  return data.metaobjectByHandle
+    ? parseApplicationNode(data.metaobjectByHandle)
+    : null;
+}
+
+function customerNameParts(value: string) {
+  const parts = value.trim().split(/\s+/).filter(Boolean);
+  return {
+    firstName: parts.shift() || "Proveedor",
+    lastName: parts.join(" "),
+  };
+}
+
+/**
+ * Finds or creates the Customer that Shopify Customer Accounts will authenticate.
+ *
+ * This deliberately compares normalized email addresses after the search. Shopify's
+ * search syntax is useful to narrow candidates, but must not be our authorization
+ * rule. The persisted Customer GID is the sole identity used after approval.
+ */
+export async function ensureProviderCustomer(
+  admin: GraphqlAdmin,
+  application: ProviderApplicationRecord,
+) {
+  const email = application.email.trim().toLowerCase();
+  if (!email) throw new Error("La solicitud no tiene un correo de proveedor.");
+
+  const existing = await shopifyGraphql<{
+    customers: { nodes: Array<{ id: string; email: string | null }> };
+  }>(
+    admin,
+    `#graphql
+      query ProviderCustomerByEmail($query: String!) {
+        customers(first: 10, query: $query) {
+          nodes { id email }
+        }
+      }`,
+    { query: `email:${email}` },
+  );
+  const matchingCustomer = existing.customers.nodes.find(
+    (customer) => customer.email?.trim().toLowerCase() === email,
+  );
+  if (matchingCustomer) return matchingCustomer.id;
+
+  const { firstName, lastName } = customerNameParts(application.contactName);
+  const created = await shopifyGraphql<{
+    customerCreate: {
+      customer: { id: string; email: string | null } | null;
+      userErrors: Array<{ message: string }>;
+    };
+  }>(
+    admin,
+    `#graphql
+      mutation CreateProviderCustomer($input: CustomerInput!) {
+        customerCreate(input: $input) {
+          customer { id email }
+          userErrors { message }
+        }
+      }`,
+    { input: { email, firstName, lastName } },
+  );
+  assertUserErrors(
+    created.customerCreate.userErrors,
+    "No se pudo crear la cuenta de cliente del proveedor.",
+  );
+  if (!created.customerCreate.customer?.id) {
+    throw new Error("Shopify no devolvió la cuenta de cliente creada.");
+  }
+  return created.customerCreate.customer.id;
+}
+
+export async function linkProviderCustomer(
+  application: ProviderApplicationRecord,
+  customerId: string,
+) {
+  return db.providerCustomerAuthorization.upsert({
+    where: { applicationHandle: application.handle },
+    create: {
+      applicationHandle: application.handle,
+      customerId,
+      email: application.email.trim().toLowerCase(),
+    },
+    update: {
+      customerId,
+      email: application.email.trim().toLowerCase(),
+    },
+  });
+}
+
 async function updateProviderApplicationRequestStatus(
   admin: GraphqlAdmin,
   id: string,
@@ -1037,74 +1058,6 @@ async function updateProviderApplicationRequestStatus(
   );
 }
 
-async function findProviderProfileByHandle(admin: GraphqlAdmin, handle: string) {
-  const data = await shopifyGraphql<{
-    metaobjectByHandle: { id: string; handle: string } | null;
-  }>(
-    admin,
-    `#graphql
-      query ProviderProfileByHandle($handle: MetaobjectHandleInput!) {
-        metaobjectByHandle(handle: $handle) {
-          id
-          handle
-        }
-      }`,
-    {
-      handle: {
-        type: PROVIDER_PROFILE_TYPE,
-        handle,
-      },
-    },
-  );
-
-  return data.metaobjectByHandle;
-}
-
-function buildApprovedProfileFields(application: ProviderApplicationRecord) {
-  const fields: Array<{ key: string; value: string }> = [
-    { key: "provider_slug", value: application.providerSlug },
-    { key: "display_name", value: application.displayName },
-    { key: "legal_name", value: application.legalName },
-    {
-      key: "catalog_vendor_name",
-      value: application.catalogVendorName || application.displayName,
-    },
-    { key: "contact_name", value: application.contactName },
-    { key: "email", value: application.email },
-    { key: "phone", value: application.phone },
-    { key: "whatsapp", value: application.whatsapp },
-    { key: "address_line_1", value: application.addressLine1 },
-    { key: "address_line_2", value: application.addressLine2 },
-    { key: "city", value: application.city },
-    { key: "postal_code", value: application.postalCode },
-    { key: "province_or_region", value: application.provinceOrRegion },
-    { key: "country", value: application.country },
-    { key: "latitude", value: application.latitude },
-    { key: "longitude", value: application.longitude },
-    { key: "google_place_id", value: application.googlePlaceId },
-    { key: "description", value: application.description },
-    { key: "opening_hours", value: application.openingHours },
-    { key: "logo_source_url", value: application.logoSourceUrl },
-    { key: "gallery_source_urls", value: application.gallerySourceUrls },
-    { key: "website_url", value: application.websiteUrl },
-    { key: "instagram_url", value: application.instagramUrl },
-    { key: "facebook_url", value: application.facebookUrl },
-    { key: "tiktok_url", value: application.tiktokUrl },
-    { key: "youtube_url", value: application.youtubeUrl },
-    { key: "status", value: "approved" },
-    { key: "source_submission_id", value: application.submissionId },
-  ].filter((field) => field.value !== "");
-
-  if (application.serviceCategories.length) {
-    fields.push({
-      key: "service_categories",
-      value: JSON.stringify(application.serviceCategories),
-    });
-  }
-
-  return fields;
-}
-
 export async function approveProviderApplicationRequest(
   admin: GraphqlAdmin,
   application: ProviderApplicationRecord,
@@ -1114,66 +1067,14 @@ export async function approveProviderApplicationRequest(
     throw new Error("Solo se pueden aprobar solicitudes en estado pendiente.");
   }
 
-  await ensureProviderProfileDefinition(admin);
-  const existingProfile = await findProviderProfileByHandle(
-    admin,
-    application.providerSlug,
-  );
-
-  if (existingProfile) {
-    throw new Error(
-      "Ya existe un provider_profile con este handle. Evitamos una doble aprobacion.",
-    );
-  }
-
-  const createData = await shopifyGraphql<{
-    metaobjectCreate: {
-      metaobject: { id: string; handle: string } | null;
-      userErrors: Array<{ message: string }>;
-    };
-  }>(
-    admin,
-    `#graphql
-      mutation CreateApprovedProviderProfile($metaobject: MetaobjectCreateInput!) {
-        metaobjectCreate(metaobject: $metaobject) {
-          metaobject {
-            id
-            handle
-          }
-          userErrors {
-            message
-          }
-        }
-      }`,
-    {
-      metaobject: {
-        type: PROVIDER_PROFILE_TYPE,
-        handle: application.providerSlug,
-        fields: buildApprovedProfileFields(application),
-      },
-    },
-  );
-
-  assertUserErrors(
-    createData.metaobjectCreate.userErrors,
-    "No se pudo crear el provider_profile aprobado.",
-  );
-
-  const profile = createData.metaobjectCreate.metaobject;
-  if (!profile) {
-    throw new Error("Shopify no devolvio el provider_profile aprobado.");
-  }
-
   await updateProviderApplicationRequestStatus(admin, application.id, {
     status: "approved",
     reviewedAt: new Date().toISOString(),
     reviewedByEmail,
     declineReason: "",
-    providerProfileHandle: profile.handle,
-    providerProfileId: profile.id,
+    providerProfileHandle: "",
+    providerProfileId: "",
   });
-
-  return profile;
 }
 
 export async function declineProviderApplicationRequest(

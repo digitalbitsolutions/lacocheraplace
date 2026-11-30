@@ -35,7 +35,7 @@
 4. Ejecutar `npm ci`.
 5. Ejecutar `npm run build`.
 6. Ejecutar `npm run setup` para Prisma.
-7. Reiniciar la app con `cloudlinux-selector restart`.
+7. Reiniciar la app con `cloudlinux-selector restart --json --interpreter nodejs --app-root /home/lacocheraplace/apps/laco-provider-admin/current`.
 8. Verificar `/auth/login?shop=lacocheraplace.myshopify.com`.
 9. Publicar la configuracion estable con Shopify CLI.
 

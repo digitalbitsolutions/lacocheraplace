@@ -17,18 +17,30 @@ import { requireOwnerAdmin } from "../models/access.server";
 import {
   approveProviderApplicationRequest,
   declineProviderApplicationRequest,
-  getProviderApplicationRequest,
+  ensureProviderCustomer,
+  ensureProviderProfileDefinition,
+  getProviderApplicationRequestByHandle,
+  linkProviderCustomer,
 } from "../models/provider-applications.server";
+import {
+  createProviderPortalInvite,
+  sendProviderCustomerLoginEmail,
+  sendProviderPortalInviteEmail,
+} from "../models/provider-portal.server";
+import { usesNativeProviderAccounts } from "../models/provider-customer-auth.server";
 
 export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   const { admin } = await requireOwnerAdmin(request);
-  const requestId = params.requestId;
+  const requestHandle = params.requestId;
 
-  if (!requestId) {
+  if (!requestHandle) {
     throw new Response("Solicitud no encontrada.", { status: 404 });
   }
 
-  const application = await getProviderApplicationRequest(admin, requestId);
+  const application = await getProviderApplicationRequestByHandle(
+    admin,
+    requestHandle,
+  );
   if (!application) {
     throw new Response("Solicitud no encontrada.", { status: 404 });
   }
@@ -38,13 +50,16 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
 
 export const action = async ({ request, params }: ActionFunctionArgs) => {
   const { admin, session } = await requireOwnerAdmin(request);
-  const requestId = params.requestId;
+  const requestHandle = params.requestId;
 
-  if (!requestId) {
+  if (!requestHandle) {
     throw new Response("Solicitud no encontrada.", { status: 404 });
   }
 
-  const application = await getProviderApplicationRequest(admin, requestId);
+  const application = await getProviderApplicationRequestByHandle(
+    admin,
+    requestHandle,
+  );
   if (!application) {
     throw new Response("Solicitud no encontrada.", { status: 404 });
   }
@@ -55,19 +70,40 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
 
   try {
     if (intent === "approve") {
-      await approveProviderApplicationRequest(admin, application, reviewerEmail);
-      return redirect(`/app/requests/${encodeURIComponent(requestId)}?result=approved`);
+      // This gate is only enabled after Shopify Customer Accounts is enabled
+      // for the store and the custom app is re-authorized for customer scopes.
+      const customerId = process.env.PROVIDER_CUSTOMER_ACCOUNTS_ENABLED === "true"
+        ? await ensureProviderCustomer(admin, application)
+        : "";
+      await ensureProviderProfileDefinition(admin);
+      if (usesNativeProviderAccounts()) {
+        await sendProviderCustomerLoginEmail({ email: application.email });
+      } else {
+        const invite = await createProviderPortalInvite(application);
+        await sendProviderPortalInviteEmail({
+          email: application.email,
+          url: invite.url,
+          expiresAt: invite.expiresAt,
+        });
+      }
+      await approveProviderApplicationRequest(
+        admin,
+        application,
+        reviewerEmail,
+      );
+      if (customerId) await linkProviderCustomer(application, customerId);
+      return redirect(`/app/requests/${encodeURIComponent(application.handle)}?result=approved`);
     }
 
     if (intent === "decline") {
       const declineReason = String(formData.get("declineReason") || "");
       await declineProviderApplicationRequest(
         admin,
-        requestId,
+        application.id,
         declineReason,
         reviewerEmail,
       );
-      return redirect(`/app/requests/${encodeURIComponent(requestId)}?result=declined`);
+      return redirect(`/app/requests/${encodeURIComponent(application.handle)}?result=declined`);
     }
 
     return json({ error: "Accion no soportada." }, { status: 400 });
@@ -117,68 +153,9 @@ export default function ProviderApplicationDetail() {
                 </BlockStack>
 
                 <SectionCard
-                  title="Datos del negocio"
+                  title="Solicitud de acceso"
                   items={[
-                    ["Nombre comercial", application.displayName],
-                    ["Nombre legal", application.legalName],
-                    ["Nombre en catalogo", application.catalogVendorName],
-                    ["Descripcion", application.description],
-                    ["Horarios", application.openingHours],
-                  ]}
-                />
-
-                <SectionCard
-                  title="Contacto"
-                  items={[
-                    ["Persona de contacto", application.contactName],
                     ["Email", application.email],
-                    ["Telefono", application.phone],
-                    ["WhatsApp", application.whatsapp],
-                  ]}
-                />
-
-                <SectionCard
-                  title="Ubicacion"
-                  items={[
-                    ["Direccion principal", application.addressLine1],
-                    ["Informacion adicional", application.addressLine2],
-                    ["Ciudad", application.city],
-                    ["Codigo postal", application.postalCode],
-                    ["Provincia o region", application.provinceOrRegion],
-                    ["Pais", application.country],
-                    ["Google Place ID", application.googlePlaceId],
-                    ["Latitud", application.latitude],
-                    ["Longitud", application.longitude],
-                  ]}
-                />
-
-                <SectionCard
-                  title="Datos fiscales y bancarios"
-                  items={[
-                    ["Titular de la cuenta", application.accountHolder],
-                    ["RUC/DNI", application.taxId],
-                    ["CCI o cuenta bancaria", application.iban],
-                    ["Banco", application.bankName],
-                    ["Pais de la cuenta", application.bankCountry],
-                  ]}
-                />
-
-                <SectionCard
-                  title="Servicios y activos"
-                  items={[
-                    [
-                      "Categorias",
-                      application.serviceCategories.length
-                        ? application.serviceCategories.join(", ")
-                        : "-",
-                    ],
-                    ["Sitio web", application.websiteUrl],
-                    ["Instagram", application.instagramUrl],
-                    ["Facebook", application.facebookUrl],
-                    ["TikTok", application.tiktokUrl],
-                    ["YouTube", application.youtubeUrl],
-                    ["URL del logo", application.logoSourceUrl],
-                    ["Galeria", application.gallerySourceUrls],
                   ]}
                 />
               </BlockStack>
@@ -253,7 +230,7 @@ export default function ProviderApplicationDetail() {
                 ) : (
                   <Banner tone={application.status === "approved" ? "success" : "critical"}>
                     {application.status === "approved"
-                      ? `Solicitud aprobada. Provider profile: ${application.providerProfileHandle || "-"}`
+                      ? "Solicitud aprobada. Invitación al panel de proveedor enviada."
                       : `Solicitud declinada. Motivo: ${application.declineReason || "-"}`}
                   </Banner>
                 )}

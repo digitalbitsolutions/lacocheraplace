@@ -212,6 +212,15 @@ Nota de prioridad: este epic queda en pausa operativa para no mezclarlo con el p
 - [ ] Validar acceso owner a `/app/purchase-flow` desde Shopify Admin
 - [ ] Ejecutar lote separado de actualizacion de dependencias: auditoria inicial de produccion con `29` avisos (`1` critico transitivo)
 
+### Evolución: identidad nativa de proveedores
+
+- [ ] Migrar el portal de proveedores desde enlaces/cookie propia a Shopify Customer Accounts.
+- [ ] Modelar una autorización lógica `provider` vinculada al `Customer ID` y `provider_profile`; no usar roles de Shopify Admin para proveedores externos.
+- [x] Configurar Customer Account API y el callback del portal; quedan pendientes la activación de Customer Accounts y la reautorización de `read_customers,write_customers`.
+- [~] Habilitar catálogo aislado en el portal: creación en borrador y edición de productos propios por `catalog_vendor_name`; desplegado el 2026-11-24, pendiente QA funcional con un proveedor autenticado.
+- [ ] Migrar y deduplicar proveedores aprobados por correo antes de retirar `ProviderPortalInvite` y `ProviderPortalSession`.
+- Referencia y contrato: `project-docs/provider-registration-workflow.md`, sección “Decisión de arquitectura de autenticación (2026-11-17)”.
+
 ## Epic activo inmediato: Catalogo carwash Ches + checkout Shopify nativo
 Objetivo: transformar el documento `DESCRIPCION DE SERVICIOS.txt` de Ches en un catalogo piloto de servicios Shopify, con checkout solo para servicios de precio cerrado y flujo consultivo para servicios a cotizar.
 

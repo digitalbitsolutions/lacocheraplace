@@ -10,7 +10,7 @@ automatically_update_urls_on_dev = true
 
 [access_scopes]
 # Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
-scopes = "read_metaobjects,write_metaobjects,read_metaobject_definitions,write_metaobject_definitions,write_app_proxy,read_products,write_products,read_inventory,write_inventory,read_locations,read_files,write_files,read_publications,write_publications,read_content,write_content,read_markets,write_markets,read_locales,write_locales"
+scopes = "read_metaobjects,write_metaobjects,read_metaobject_definitions,write_metaobject_definitions,write_app_proxy,read_products,write_products,read_inventory,write_inventory,read_locations,read_files,write_files,read_publications,write_publications,read_content,write_content,read_markets,write_markets,read_locales,write_locales,read_customers,write_customers,customer_read_customers"
 
 [auth]
 redirect_urls = [
@@ -18,6 +18,12 @@ redirect_urls = [
   "https://admin.lacocheraplace.com/auth/shopify/callback",
   "https://admin.lacocheraplace.com/api/auth/callback",
 ]
+
+# Customer Account API authenticates providers as Shopify Customers. The flow
+# is public OAuth with PKCE; Shopify's hosted login owns passwordless access.
+[customer_authentication]
+redirect_uris = ["https://admin.lacocheraplace.com/provider/auth/callback"]
+logout_urls = ["https://admin.lacocheraplace.com/provider/access-required"]
 
 [app_proxy]
 url = "/apps/provider-applications"

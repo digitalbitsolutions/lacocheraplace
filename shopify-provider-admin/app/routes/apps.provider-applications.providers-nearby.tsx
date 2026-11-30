@@ -52,6 +52,9 @@ function mapPublicProvider(profile: ProviderProfileRecord) {
     providerSlug: profile.providerSlug,
     name: profile.displayName,
     vendorName,
+    city: profile.city,
+    provinceOrRegion: profile.provinceOrRegion,
+    country: profile.country,
     address: [
       profile.addressLine1,
       profile.addressLine2,
