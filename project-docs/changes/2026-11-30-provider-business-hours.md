@@ -28,7 +28,7 @@ Los perfiles sin `business_hours` siguen funcionando. El formulario presenta una
 
 1. Iniciar sesión como proveedor y abrir `/provider`.
 2. Abrir lunes a viernes, añadir `09:00–13:00` y `15:00–19:00`; mantener sábado y domingo cerrados.
-3. Elegir `America/Lima` o `Europe/Madrid`, guardar y recargar.
+3. Guardar y recargar; los perfiles de Perú se inicializan con `America/Lima` y los valores ya almacenados se conservan.
 4. Confirmar que se recuperan exactamente los tramos y la zona horaria.
 5. Probar `22:00–06:00` marcando que termina al día siguiente y verificar que un tramo el día siguiente entre `05:00–08:00` se rechaza.
 6. Probar el botón de copia a lunes–viernes y a toda la semana.

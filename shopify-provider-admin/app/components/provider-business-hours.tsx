@@ -13,7 +13,6 @@ const DAY_LABELS: Record<WeekDay, string> = {
   monday: "Lunes", tuesday: "Martes", wednesday: "Miércoles", thursday: "Jueves",
   friday: "Viernes", saturday: "Sábado", sunday: "Domingo",
 };
-const TIMEZONES = ["America/Lima", "Europe/Madrid"];
 
 export function ProviderBusinessHours({ value, country, disabled }: { value: string; country: string; disabled?: boolean }) {
   const fallbackTimezone = country.toLocaleLowerCase("es").includes("espa") ? "Europe/Madrid" : "America/Lima";
@@ -51,11 +50,6 @@ export function ProviderBusinessHours({ value, country, disabled }: { value: str
     <p style={subtitle}>Configura cuándo está abierto tu taller. Los horarios comerciales no limitan las compras online.</p>
     {!hasStructuredHours && value.trim() ? <p style={legacyNotice}>El horario anterior se conserva sin cambios. Configura y guarda este horario estructurado para usarlo en adelante.</p> : null}
     <div style={toolbar}>
-      <label style={compactLabel}>Zona horaria
-        <select value={hours.timezone} onChange={(event) => update((current) => ({ ...current, timezone: event.target.value }))} disabled={disabled} style={select}>
-          {TIMEZONES.map((timezone) => <option key={timezone} value={timezone}>{timezone}</option>)}
-        </select>
-      </label>
       <label style={compactLabel}>Copiar horario de
         <select value={copyFrom} onChange={(event) => setCopyFrom(event.target.value as WeekDay)} disabled={disabled} style={select}>
           {WEEK_DAYS.map((day) => <option key={day} value={day}>{DAY_LABELS[day]}</option>)}
