@@ -1,3 +1,5 @@
+import db from "../db.server";
+
 type GraphqlAdmin = {
   graphql: (
     query: string,
@@ -6,7 +8,6 @@ type GraphqlAdmin = {
     },
   ) => Promise<Response>;
 };
-import db from "../db.server";
 
 export const PROVIDER_APPLICATION_REQUEST_TYPE =
   "provider_application_request";
@@ -109,6 +110,10 @@ export interface ProviderProfileRecord {
   displayName: string;
   providerSlug: string;
   catalogVendorName: string;
+  contactName: string;
+  email: string;
+  phone: string;
+  whatsapp: string;
   addressLine1: string;
   addressLine2: string;
   city: string;
@@ -118,6 +123,9 @@ export interface ProviderProfileRecord {
   latitude: string;
   longitude: string;
   serviceCategories: string[];
+  description: string;
+  websiteUrl: string;
+  businessHours: string;
   status: string;
 }
 
@@ -275,6 +283,10 @@ function parseProviderProfileNode(node: MetaobjectNode): ProviderProfileRecord {
     displayName: fieldValue(fields, "display_name", node.displayName || ""),
     providerSlug: fieldValue(fields, "provider_slug", node.handle),
     catalogVendorName: fieldValue(fields, "catalog_vendor_name"),
+    contactName: fieldValue(fields, "contact_name"),
+    email: fieldValue(fields, "email"),
+    phone: fieldValue(fields, "phone"),
+    whatsapp: fieldValue(fields, "whatsapp"),
     addressLine1: fieldValue(fields, "address_line_1"),
     addressLine2: fieldValue(fields, "address_line_2"),
     city: fieldValue(fields, "city"),
@@ -284,6 +296,9 @@ function parseProviderProfileNode(node: MetaobjectNode): ProviderProfileRecord {
     latitude: fieldValue(fields, "latitude"),
     longitude: fieldValue(fields, "longitude"),
     serviceCategories: parseListValue(fieldValue(fields, "service_categories")),
+    description: fieldValue(fields, "description"),
+    websiteUrl: fieldValue(fields, "website_url"),
+    businessHours: fieldValue(fields, "business_hours"),
     status: fieldValue(fields, "status"),
   };
 }

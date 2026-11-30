@@ -24,6 +24,8 @@ La misma validación se usa en el cliente para dar feedback y en el servidor ant
 
 Los perfiles sin `business_hours` siguen funcionando. El formulario presenta una cuadrícula inicialmente cerrada, pero no la persiste hasta que el proveedor la edita. Si existe `opening_hours`, se conserva oculto en el envío y se avisa al proveedor que el valor anterior no se modifica automáticamente.
 
+El owner consulta los perfiles aprobados en `Laco Prov Admin > Proveedores` (ruta embebida `/app/providers`). La vista presenta los datos de contacto, ubicación y el horario semanal convertido a texto legible; no da acceso al panel del proveedor.
+
 ## Verificación manual
 
 1. Iniciar sesión como proveedor y abrir `/provider`.

@@ -33,6 +33,7 @@ export default function App() {
         <Link to="/app" rel="home">
           Solicitudes
         </Link>
+        <Link to="/app/providers">Proveedores</Link>
         <Link to="/app/purchase-flow">Purchase Flow</Link>
         <Link to="/app/provider-images">Imágenes proveedores</Link>
       </NavMenu>
