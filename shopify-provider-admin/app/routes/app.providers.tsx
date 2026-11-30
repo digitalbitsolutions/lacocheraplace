@@ -1,7 +1,8 @@
 import type { LoaderFunctionArgs } from "@remix-run/node";
 import { json } from "@remix-run/node";
-import { useLoaderData } from "@remix-run/react";
-import { BlockStack, Card, EmptyState, InlineGrid, InlineStack, Layout, Page, Text } from "@shopify/polaris";
+import { useLoaderData, useSearchParams } from "@remix-run/react";
+import { useMemo } from "react";
+import { BlockStack, Card, EmptyState, InlineGrid, InlineStack, Layout, Page, Pagination, Text, TextField } from "@shopify/polaris";
 import { TitleBar } from "@shopify/app-bridge-react";
 import { parseBusinessHours, WEEK_DAYS, type WeekDay } from "../models/business-hours";
 import { requireOwnerAdmin } from "../models/access.server";
@@ -11,6 +12,7 @@ const DAY_LABELS: Record<WeekDay, string> = {
   monday: "Lun", tuesday: "Mar", wednesday: "Mié", thursday: "Jue",
   friday: "Vie", saturday: "Sáb", sunday: "Dom",
 };
+const PAGE_SIZE = 10;
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin } = await requireOwnerAdmin(request);
@@ -19,10 +21,40 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 
 export default function ProvidersIndex() {
   const { profiles } = useLoaderData<typeof loader>();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const query = searchParams.get("q") || "";
+  const page = Math.max(1, Number(searchParams.get("page") || "1") || 1);
+  const filtered = useMemo(() => {
+    const terms = normalize(query);
+    if (!terms) return profiles;
+    return profiles.filter((profile) => normalize([
+      profile.displayName, profile.catalogVendorName, profile.contactName, profile.email,
+      profile.phone, profile.whatsapp, profile.addressLine1, profile.city,
+      profile.provinceOrRegion, profile.country, ...profile.serviceCategories,
+    ].join(" ")).includes(terms));
+  }, [profiles, query]);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const displayed = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const updateSearch = (nextQuery: string, nextPage = 1) => {
+    const next = new URLSearchParams();
+    if (nextQuery.trim()) next.set("q", nextQuery);
+    if (nextPage > 1) next.set("page", String(nextPage));
+    setSearchParams(next);
+  };
   return <Page title="Proveedores registrados" subtitle="Perfiles externos aprobados y datos operativos.">
     <TitleBar title="Proveedores registrados" />
     {profiles.length ? <Layout><Layout.Section><BlockStack gap="400">
-      {profiles.map((profile) => <Card key={profile.id}>
+      <Card>
+        <BlockStack gap="300">
+          <TextField label="Buscar proveedores" labelHidden value={query} onChange={(value) => updateSearch(value)} autoComplete="off" placeholder="Nombre, correo, teléfono, ciudad o categoría" clearButton={Boolean(query)} onClearButtonClick={() => updateSearch("")} />
+          <InlineStack align="space-between">
+            <Text as="p" tone="subdued">{filtered.length === 1 ? "1 proveedor encontrado" : String(filtered.length) + " proveedores encontrados"}</Text>
+            {totalPages > 1 ? <Text as="p" tone="subdued">Página {currentPage} de {totalPages}</Text> : null}
+          </InlineStack>
+        </BlockStack>
+      </Card>
+      {displayed.length ? displayed.map((profile) => <Card key={profile.id}>
         <InlineGrid columns={{ xs: 1, md: "twoThirds oneThird" }} gap="500">
           <BlockStack gap="300">
             <BlockStack gap="100">
@@ -44,9 +76,14 @@ export default function ProvidersIndex() {
             </BlockStack>
           </Card>
         </InlineGrid>
-      </Card>)}
+      </Card>) : <Card><EmptyState heading="No se encontraron proveedores" image="https://cdn.shopify.com/s/files/1/0262/4071/2726/files/emptystate-files.png"><p>Prueba con el nombre, correo, teléfono, ciudad o categoría del proveedor.</p></EmptyState></Card>}
+      {totalPages > 1 ? <InlineStack align="center"><Pagination hasPrevious={currentPage > 1} onPrevious={() => updateSearch(query, currentPage - 1)} hasNext={currentPage < totalPages} onNext={() => updateSearch(query, currentPage + 1)} label={"Página " + currentPage + " de " + totalPages} /></InlineStack> : null}
     </BlockStack></Layout.Section></Layout> : <EmptyState heading="No hay proveedores aprobados" image="https://cdn.shopify.com/s/files/1/0262/4071/2726/files/emptystate-files.png"><p>Los perfiles aparecerán aquí después de aprobar una solicitud de proveedor.</p></EmptyState>}
   </Page>;
+}
+
+function normalize(value: string) {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("es").trim();
 }
 
 function Details({ title, lines }: { title: string; lines: string[] }) {
