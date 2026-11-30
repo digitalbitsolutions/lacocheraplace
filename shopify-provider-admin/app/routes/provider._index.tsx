@@ -32,6 +32,16 @@ function AddressPicker({ profile, apiKey }: { profile: Address; apiKey: string }
     (async () => {
       const id = "provider-google-maps-places";
       if (!document.getElementById(id)) await new Promise<void>((ok, fail) => { const s = document.createElement("script"); s.id = id; s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&libraries=places&v=weekly&loading=async`; s.async = true; s.onload = () => ok(); s.onerror = () => fail(new Error("Google Maps no pudo cargarse.")); document.head.appendChild(s); });
+      await new Promise<void>((resolve, reject) => {
+        const deadline = Date.now() + 10000;
+        const waitForPlaces = () => {
+          const maps = (window as any).google?.maps;
+          if (maps?.importLibrary || maps?.places?.PlaceAutocompleteElement) return resolve();
+          if (Date.now() >= deadline) return reject(new Error("Google Places no pudo cargarse."));
+          window.setTimeout(waitForPlaces, 50);
+        };
+        waitForPlaces();
+      });
       const googleMaps = (window as any).google.maps;
       // Safari can receive the already-loaded Places namespace without the
       // dynamic import helper. Both APIs expose the same new widget.
