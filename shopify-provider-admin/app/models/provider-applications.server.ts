@@ -205,6 +205,7 @@ const PROVIDER_PROFILE_FIELD_DEFINITIONS: MetaobjectFieldDefinitionInput[] = [
   { key: "service_categories", name: "Service categories", type: "list.single_line_text_field" },
   { key: "description", name: "Description", type: "multi_line_text_field" },
   { key: "opening_hours", name: "Opening hours", type: "multi_line_text_field" },
+  { key: "business_hours", name: "Business hours", type: "json" },
   { key: "logo_source_url", name: "Logo source URL", type: "url" },
   { key: "gallery_source_urls", name: "Gallery source URLs", type: "multi_line_text_field" },
   { key: "website_url", name: "Website URL", type: "url" },

@@ -2,6 +2,7 @@ import { createCookie, redirect } from "@remix-run/node";
 import { createHash, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import db from "../db.server";
+import { assertBusinessHours } from "./business-hours";
 
 type PortalProfile = {
   displayName: string;
@@ -22,6 +23,7 @@ type PortalProfile = {
   longitude: string;
   description: string;
   openingHours: string;
+  businessHours: string;
   websiteUrl: string;
   logoSourceUrl: string;
 };
@@ -281,6 +283,29 @@ export async function providerAdminGraphql<T>(query: string, variables?: Record<
   return payload.data;
 }
 
+async function ensureBusinessHoursField() {
+  const definitions = await providerAdminGraphql<{
+    metaobjectDefinitions: { nodes: Array<{ id: string; type: string; fieldDefinitions: Array<{ key: string }> }> };
+  }>(`#graphql
+    query ProviderProfileDefinitionForBusinessHours {
+      metaobjectDefinitions(first: 250) { nodes { id type fieldDefinitions { key } } }
+    }`);
+  const definition = definitions.metaobjectDefinitions.nodes.find((item) => item.type === "provider_profile");
+  if (!definition || definition.fieldDefinitions.some((field) => field.key === "business_hours")) return;
+  const result = await providerAdminGraphql<{
+    metaobjectDefinitionUpdate: { userErrors: Array<{ message: string }> };
+  }>(`#graphql
+    mutation AddProviderBusinessHoursField($id: ID!, $definition: MetaobjectDefinitionUpdateInput!) {
+      metaobjectDefinitionUpdate(id: $id, definition: $definition) { userErrors { message } }
+    }`, {
+    id: definition.id,
+    definition: { fieldDefinitions: [{ create: { key: "business_hours", name: "Business hours", type: "json" } }] },
+  });
+  if (result.metaobjectDefinitionUpdate.userErrors.length) {
+    throw new Error(result.metaobjectDefinitionUpdate.userErrors.map((error) => error.message).join(", "));
+  }
+}
+
 export type ProviderCatalogProduct = {
   id: string;
   title: string;
@@ -451,7 +476,7 @@ function fieldsToProfile(fields: Array<{ key: string; value: string | null }>, e
     addressLine1: value("address_line_1"), addressLine2: value("address_line_2"),
     city: value("city"), postalCode: value("postal_code"), provinceOrRegion: value("province_or_region"),
     country: value("country"), googlePlaceId: value("google_place_id"), latitude: value("latitude"), longitude: value("longitude"),
-    description: value("description"), openingHours: value("opening_hours"),
+    description: value("description"), openingHours: value("opening_hours"), businessHours: value("business_hours"),
     websiteUrl: value("website_url"), logoSourceUrl: value("logo_source_url"),
   };
 }
@@ -476,6 +501,10 @@ export async function saveProviderPortalProfile(
   email: string,
   profile: PortalProfile,
 ) {
+  if (profile.businessHours.trim()) {
+    assertBusinessHours(profile.businessHours);
+    await ensureBusinessHoursField();
+  }
   const required = [
     ["Nombre comercial", profile.displayName],
     ["Dirección", profile.addressLine1],
@@ -504,7 +533,7 @@ export async function saveProviderPortalProfile(
     ["postal_code", profile.postalCode], ["province_or_region", profile.provinceOrRegion],
     ["country", profile.country], ["google_place_id", profile.googlePlaceId],
     ["latitude", profile.latitude], ["longitude", profile.longitude], ["description", profile.description],
-    ["opening_hours", profile.openingHours], ["website_url", profile.websiteUrl],
+    ["opening_hours", profile.openingHours], ["business_hours", profile.businessHours], ["website_url", profile.websiteUrl],
     ["logo_source_url", profile.logoSourceUrl], ["status", "approved"],
     ["source_submission_id", applicationHandle],
   ].filter(([, value]) => value.trim()).map(([key, value]) => ({ key, value }));
