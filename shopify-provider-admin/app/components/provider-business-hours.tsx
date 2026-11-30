@@ -6,6 +6,7 @@ import {
   validateBusinessHours,
   WEEK_DAYS,
   type BusinessHours,
+  type BusinessHoursDay,
   type WeekDay,
 } from "../models/business-hours";
 
@@ -14,7 +15,12 @@ const DAY_LABELS: Record<WeekDay, string> = {
   friday: "Viernes", saturday: "Sábado", sunday: "Domingo",
 };
 
-export function ProviderBusinessHours({ value, country, disabled }: { value: string; country: string; disabled?: boolean }) {
+export function ProviderBusinessHours({ value, country, disabled, onChange }: {
+  value: string;
+  country: string;
+  disabled?: boolean;
+  onChange?: (value: string) => void;
+}) {
   const fallbackTimezone = country.toLocaleLowerCase("es").includes("espa") ? "Europe/Madrid" : "America/Lima";
   const storedHours = parseBusinessHours(value);
   const [hours, setHours] = useState<BusinessHours>(() => storedHours || defaultBusinessHours(fallbackTimezone));
@@ -26,7 +32,11 @@ export function ProviderBusinessHours({ value, country, disabled }: { value: str
 
   const update = (updater: (current: BusinessHours) => BusinessHours) => {
     setConfigured(true);
-    setHours((current) => updater(current));
+    setHours((current) => {
+      const next = updater(current);
+      onChange?.(JSON.stringify(next));
+      return next;
+    });
   };
   const updateDay = (day: WeekDay, updater: (current: BusinessHoursDay) => BusinessHoursDay) => update((current) => ({
     ...current,
@@ -45,7 +55,6 @@ export function ProviderBusinessHours({ value, country, disabled }: { value: str
       .provider-hours-header { display: none !important; }
       .provider-hours-row { grid-template-columns: 1fr !important; gap: 9px !important; }
     }`}</style>
-    <input name="businessHours" type="hidden" value={configured ? JSON.stringify(hours) : ""} readOnly />
     <h2 id="business-hours-heading" style={{ margin: 0, fontSize: 27 }}>Horario de atención</h2>
     <p style={subtitle}>Configura cuándo está abierto tu taller. Los horarios comerciales no limitan las compras online.</p>
     {!hasStructuredHours && value.trim() ? <p style={legacyNotice}>El horario anterior se conserva sin cambios. Configura y guarda este horario estructurado para usarlo en adelante.</p> : null}
