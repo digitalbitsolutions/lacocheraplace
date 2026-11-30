@@ -32,7 +32,13 @@ function AddressPicker({ profile, apiKey }: { profile: Address; apiKey: string }
     (async () => {
       const id = "provider-google-maps-places";
       if (!document.getElementById(id)) await new Promise<void>((ok, fail) => { const s = document.createElement("script"); s.id = id; s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&libraries=places&v=weekly&loading=async`; s.async = true; s.onload = () => ok(); s.onerror = () => fail(new Error("Google Maps no pudo cargarse.")); document.head.appendChild(s); });
-      const { PlaceAutocompleteElement } = await (window as any).google.maps.importLibrary("places");
+      const googleMaps = (window as any).google.maps;
+      // Safari can receive the already-loaded Places namespace without the
+      // dynamic import helper. Both APIs expose the same new widget.
+      const PlaceAutocompleteElement = googleMaps.importLibrary
+        ? (await googleMaps.importLibrary("places")).PlaceAutocompleteElement
+        : googleMaps.places?.PlaceAutocompleteElement;
+      if (!PlaceAutocompleteElement) throw new Error("Google Places no pudo cargarse.");
       if (disposed || !mount.current) return;
       const picker = new PlaceAutocompleteElement({ includedRegionCodes: ["pe"] }); picker.placeholder = "Busca la direccion en Google Maps";
       picker.addEventListener("gmp-select", async (event: any) => {
