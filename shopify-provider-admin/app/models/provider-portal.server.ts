@@ -571,19 +571,36 @@ export async function uploadProviderPortalLogo(file: File) {
   if (!uploaded.ok) throw new Error("No se pudo subir el logo a Shopify.");
 
   const created = await providerAdminGraphql<{
-    fileCreate: { files: Array<{ image?: { url?: string | null } | null }>; userErrors: Array<{ message: string }> };
+    fileCreate: { files: Array<{ id: string; image?: { url?: string | null } | null }>; userErrors: Array<{ message: string }> };
   }>(
     `#graphql
       mutation CreateProviderLogo($files: [FileCreateInput!]!) {
         fileCreate(files: $files) {
-          files { ... on MediaImage { image { url } } }
+          files { id ... on MediaImage { image { url } } }
           userErrors { message }
         }
       }`,
     { files: [{ contentType: "IMAGE", originalSource: target.resourceUrl }] },
   );
   if (created.fileCreate.userErrors.length) throw new Error(created.fileCreate.userErrors.map((error) => error.message).join(", "));
-  const logoUrl = created.fileCreate.files[0]?.image?.url;
-  if (!logoUrl) throw new Error("Shopify esta procesando el logo. Vuelve a intentarlo en unos segundos.");
-  return logoUrl;
+  const createdFile = created.fileCreate.files[0];
+  if (!createdFile) throw new Error("Shopify no devolvio el archivo del logo.");
+  if (createdFile.image?.url) return createdFile.image.url;
+
+  // Shopify processes a MediaImage asynchronously. Wait briefly for the final
+  // CDN URL so a successful upload is also persisted in the provider profile.
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const file = await providerAdminGraphql<{
+      node: { image?: { url?: string | null } | null } | null;
+    }>(
+      `#graphql
+        query ProviderLogoStatus($id: ID!) {
+          node(id: $id) { ... on MediaImage { image { url } } }
+        }`,
+      { id: createdFile.id },
+    );
+    if (file.node?.image?.url) return file.node.image.url;
+  }
+  throw new Error("Shopify sigue procesando el logo. Espera unos segundos y vuelve a guardar el perfil.");
 }
