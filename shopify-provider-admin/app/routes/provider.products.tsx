@@ -1,7 +1,7 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "@remix-run/node";
 import { json } from "@remix-run/node";
 import { Form, Link, useActionData, useLoaderData } from "@remix-run/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createProviderCatalogProduct, deleteProviderCatalogProduct, getProviderCatalogVendor, listProviderCatalogProducts, requireProviderPortalSession, updateProviderCatalogProduct } from "../models/provider-portal.server";
 import { requireProviderCustomerSession, usesNativeProviderAccounts } from "../models/provider-customer-auth.server";
 import { noCacheHeaders } from "../utils/no-cache";
@@ -48,6 +48,9 @@ export default function ProviderProducts() {
   const { vendor, products, profileSaved } = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
   const [productPendingDeletion, setProductPendingDeletion] = useState<{ id: string; title: string } | null>(null);
+  useEffect(() => {
+    if (result && "ok" in result) setProductPendingDeletion(null);
+  }, [result]);
   return <main style={pageStyle}>
     <p style={{ color: "#0b5fff", fontWeight: 700 }}>LA COCHERA PLACE · PROVEEDORES</p>
     <Link to="/provider" style={backLinkStyle}>← Volver al perfil</Link>
@@ -94,6 +97,7 @@ export default function ProviderProducts() {
       <section role="dialog" aria-modal="true" aria-labelledby="delete-product-title" style={modalStyle} onMouseDown={(event) => event.stopPropagation()}>
         <h2 id="delete-product-title" style={{ marginTop: 0 }}>&iquest;Eliminar producto?</h2>
         <p>Vas a eliminar permanentemente <strong>{productPendingDeletion.title}</strong>, incluidos sus medios y variantes. Esta acci&oacute;n no se puede deshacer.</p>
+        {result && "error" in result ? <p role="alert" style={errorStyle}>{result.error}</p> : null}
         <Form method="post" style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
           <input type="hidden" name="intent" value="delete" />
           <input type="hidden" name="id" value={productPendingDeletion.id} />
