@@ -27,7 +27,8 @@ function businessHoursFromNativeFields(data: FormData, country: string) {
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const session = await identity(request);
   const profile = await getProviderPortalProfile(session.applicationHandle, session.email);
-  return json({ email: session.email, profile, profileSaved: new URL(request.url).searchParams.get("profile_saved") === "1", googleKey: process.env.GOOGLE_MAPS_BROWSER_API_KEY || "" }, { headers: noCacheHeaders() });
+  const url = new URL(request.url);
+  return json({ email: session.email, profile, profileSaved: url.searchParams.get("profile_saved") === "1", googleKey: process.env.GOOGLE_MAPS_BROWSER_API_KEY || "", view: url.searchParams.get("view") === "profile" ? "profile" : "dashboard" }, { headers: noCacheHeaders() });
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
@@ -47,7 +48,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       description: value("description"), openingHours: value("openingHours"), businessHours: submittedBusinessHours, websiteUrl: value("websiteUrl"),
       logoSourceUrl: logo instanceof File && logo.size > 0 ? await uploadProviderPortalLogo(logo) : value("logoSourceUrl"),
     });
-    return redirect("/provider?profile_saved=1", { headers: noCacheHeaders() });
+    return redirect("/provider?view=profile&profile_saved=1", { headers: noCacheHeaders() });
   } catch (error) {
     return json({ error: error instanceof Error ? error.message : "No se pudo guardar el perfil." }, { status: 400, headers: noCacheHeaders() });
   }
@@ -107,7 +108,8 @@ function AddressPicker({ profile, apiKey }: { profile: Address; apiKey: string }
 }
 
 export default function ProviderPortal() {
-  const { email, profile, profileSaved, googleKey } = useLoaderData<typeof loader>();
+  const { email, profile, profileSaved, googleKey, view } = useLoaderData<typeof loader>();
+  if (view === "dashboard") return <ProviderDashboard email={email} />;
   const result = useActionData<typeof action>();
   const navigation = useNavigation();
   const saving = navigation.state === "submitting";
@@ -116,9 +118,45 @@ export default function ProviderPortal() {
   return <main style={page}><p style={{ color: "#0b5fff", fontWeight: 700 }}>LA COCHERA PLACE · PROVEEDORES</p><h1>Bienvenido a tu panel de proveedor</h1><p><Link to="/provider/products">Gestionar mis productos →</Link></p><p>Tu acceso está activo para <strong>{email}</strong>.</p><section style={profileSection}><h2>Completa tu perfil</h2><p>Gestiona los datos de tu negocio e imagen corporativa.</p><Form method="post" encType="multipart/form-data"><div style={grid}>{field("displayName", "Nombre comercial", true)}{field("legalName", "Razón social")}{field("catalogVendorName", "Nombre para el catálogo")}{field("contactName", "Persona de contacto")}{field("phone", "Teléfono")}{field("whatsapp", "WhatsApp")}<AddressPicker profile={profile} apiKey={googleKey} />{field("addressLine2", "Dirección (complemento)")}{field("websiteUrl", "Web", false, "url")}<label style={label}>Logo<input name="logo" type="file" accept="image/png,image/jpeg,image/webp" disabled={saving} style={input} /><small style={{ fontWeight: 400 }}>PNG, JPG o WebP; hasta 5 MB.</small></label><input name="logoSourceUrl" type="hidden" value={profile.logoSourceUrl} readOnly />{profile.logoSourceUrl ? <img src={profile.logoSourceUrl} alt="Logo actual" width={96} height={96} style={{ objectFit: "contain", border: "1px solid #d9e2ec", borderRadius: 8 }} /> : null}</div><label style={{ ...label, marginTop: 16 }}>Descripción<textarea name="description" defaultValue={profile.description} style={{ ...input, minHeight: 110 }} /></label><input name="openingHours" type="hidden" value={profile.openingHours} readOnly /><ProviderBusinessHours value={profile.businessHours} country={profile.country} disabled={saving} />{profileSaved ? <p style={{ color: "#16803c" }}>Perfil guardado correctamente.</p> : null}{saving ? <p role="status" style={{ color: "#0b5fff" }}>{uploadingLogo ? "Subiendo y procesando el logo en Shopify..." : "Guardando perfil..."}</p> : null}{result?.error ? <p role="alert" style={{ color: "#b42318" }}>{result.error}</p> : null}<button type="submit" disabled={saving} style={{ ...button, opacity: saving ? 0.7 : 1 }}>{uploadingLogo ? "Subiendo logo..." : saving ? "Guardando..." : "Guardar perfil"}</button></Form></section></main>;
 }
 
+function ProviderDashboard({ email }: { email: string }) {
+  const cards = [["Ventas del mes", "S/ 14,890.00", "+18.2% vs. mes anterior"], ["Pedidos", "142", "+12.7%"], ["Servicios reservados", "68", "+24.1%"], ["Productos activos", "126", "Sin cambios"], ["Tasa de conversion", "3.9%", "+0.8 pp"], ["Saldo pendiente", "S/ 5,240.00", "Por liquidar"]];
+  const orders = [["LC-10458", "Carlos Mendez", "Producto", "S/ 320.00", "Pagado"], ["LC-10457", "Repuestos del Norte S.A.", "Producto", "S/ 1,280.00", "En preparacion"], ["LC-10456", "AutoFlotas C.A.", "Servicio", "S/ 450.00", "Reservado"], ["LC-10455", "Maria Torres", "Producto", "S/ 185.00", "Enviado"]];
+  return <main style={dashboard}><aside style={sidebar}><div style={brand}>🚗 <strong>La Cochera Place</strong></div><nav style={sideNav}><a href="/provider" style={activeNav}>⌂ Inicio</a><Link to="/provider/products" style={navItem}>◇ Productos</Link><span style={navItem}>⌕ Servicios</span><span style={navItem}>🛒 Pedidos</span><span style={navItem}>▣ Reservas</span><span style={navItem}>♙ Clientes</span><span style={navItem}>□ Inventario</span><span style={navItem}>▥ Analiticas</span><span style={navItem}>☆ Reseñas</span></nav><Link to="/provider?view=profile" style={{ ...navItem, marginTop: "auto" }}>⚙ Configuracion</Link></aside><section style={dashboardContent}><header style={dashboardHeader}><div><h1 style={{ margin: 0 }}>Resumen del proveedor</h1><p style={{ margin: "4px 0", color: "#486581" }}>Panel general para gestionar el catalogo y servicios de tu proveedor.</p><small style={{ color: "#8a6d1d" }}>Datos de demostracion; se sustituiran por metricas reales.</small></div><div style={{ textAlign: "right" }}><strong>{profileName(email)}</strong><br /><small>Proveedor</small></div></header><div style={dateBar}>Este mes (1 - 31 ene, 2025) ▾</div><section style={summaryGrid}>{cards.map(([title, value, note]) => <div key={title} style={summaryCard}><span>{title}</span><strong>{value}</strong><small style={{ color: "#16803c" }}>{note}</small></div>)}</section><section style={dashboardGrid}><ChartCard /><CategoryCard /><CatalogCard /><OrdersCard orders={orders} /><ReservationsCard /><SettlementCard /><LowStockCard /><ListCard title="Productos mas vendidos" rows={[["Llanta 205/55 R16", "42 unidades", "S/ 5,880.00"], ["Bateria 12V 60Ah", "28 unidades", "S/ 4,200.00"], ["Aceite sintetico 5W-30", "24 unidades", "S/ 2,990.00"]]} /><ListCard title="Servicios mas solicitados" rows={[["Lavado premium", "24 reservas", "S/ 2,880.00"], ["Pulido y encerado", "16 reservas", "S/ 4,800.00"], ["Mantenimiento preventivo", "12 reservas", "S/ 3,600.00"]]} /></section></section></main>;
+}
+function profileName(email: string) { return email.split("@")[0].replace(/[._]/g, " "); }
+function ChartCard() { return <section style={{ ...dashCard, gridColumn: "span 2" }}><h2>Tendencia de ventas</h2><strong style={{ fontSize: 28 }}>S/ 14,890.00</strong><span style={{ color: "#16803c", marginLeft: 10 }}>+18.2%</span><div style={chart}><svg viewBox="0 0 600 180" preserveAspectRatio="none" width="100%" height="180"><polyline points="0,150 45,115 90,120 135,92 180,105 225,70 270,110 315,82 360,60 405,85 450,72 495,90 540,45 600,24" fill="none" stroke="#0a8f39" strokeWidth="4"/><polyline points="0,150 45,115 90,120 135,92 180,105 225,70 270,110 315,82 360,60 405,85 450,72 495,90 540,45 600,24 600,180 0,180" fill="rgba(34,197,94,.12)"/></svg></div></section>; }
+function CategoryCard() { return <section style={dashCard}><h2>Servicios por categoria</h2><div style={donut}><strong>68<br /><small>Reservas</small></strong></div><p>Lavado y cuidado 38%</p><p>Detalle y estetica 24%</p><p>Taller y mecanica 18%</p></section>; }
+function CatalogCard() { return <section style={dashCard}><h2>Estado del catalogo</h2><div style={successBox}><strong>✓ Catalogo publicado</strong><p>Tus productos y servicios estan visibles.</p><Link to="/provider/products" style={dashButton}>Gestionar catalogo</Link></div></section>; }
+function OrdersCard({ orders }: { orders: string[][] }) { return <section style={{ ...dashCard, gridColumn: "span 2" }}><h2>Pedidos recientes <span style={seeAll}>Ver todos →</span></h2><table style={dashTable}><thead><tr><th>Pedido</th><th>Cliente</th><th>Tipo</th><th>Total</th><th>Estado</th></tr></thead><tbody>{orders.map((row) => <tr key={row[0]}>{row.map((item, i) => <td key={i}>{item}</td>)}</tr>)}</tbody></table></section>; }
+function ReservationsCard() { return <section style={{ ...dashCard, gridColumn: "span 2" }}><h2>Proximas reservas <span style={seeAll}>Ver calendario →</span></h2><p>Hoy, 14:00 · <strong>Lavado premium</strong> <span style={confirmed}>Confirmada</span></p><p>Hoy, 16:30 · <strong>Detailing completo</strong> <span style={confirmed}>Confirmada</span></p><p>Manana, 10:00 · <strong>Cambio de llantas</strong> <span style={confirmed}>Confirmada</span></p><p>Manana, 15:00 · <strong>Pulido y encerado</strong> <span style={pending}>Pendiente</span></p></section>; }
+function SettlementCard() { return <section style={dashCard}><h2>Liquidaciones y comisiones</h2><p>Saldo pendiente <strong style={{ float: "right" }}>S/ 5,240.00</strong></p><p>Comision LCP (10%) <strong style={{ float: "right" }}>-S/ 524.00</strong></p><p>Proxima liquidacion <strong style={{ float: "right" }}>7 feb. 2025</strong></p><button style={{ ...dashButton, width: "100%" }}>Ver liquidaciones</button></section>; }
+function LowStockCard() { return <section style={dashCard}><h2>Alertas de bajo inventario</h2><p>Llanta 205/55 R16 <strong style={{ float: "right" }}>4 / 12</strong></p><p>Bateria 12V 60Ah <strong style={{ float: "right" }}>5 / 10</strong></p><p>Aceite sintetico 5W-30 <strong style={{ float: "right" }}>6 / 15</strong></p></section>; }
+function ListCard({ title, rows }: { title: string; rows: string[][] }) { return <section style={dashCard}><h2>{title}</h2>{rows.map((row) => <p key={row[0]}><strong>{row[0]}</strong><br /><small>{row[1]} <span style={{ float: "right" }}>{row[2]}</span></small></p>)}</section>; }
+
 const page = { maxWidth: 980, margin: "48px auto", padding: "0 24px", fontFamily: "Inter, Arial, sans-serif", color: "#102a43" };
 const profileSection = { marginTop: 32, padding: 24, border: "1px solid #d9e2ec", borderRadius: 16 };
 const grid = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 16 };
 const label = { display: "grid", gap: 6, fontWeight: 600, fontSize: 14 };
 const input = { width: "100%", boxSizing: "border-box" as const, padding: 10, borderRadius: 8, border: "1px solid #9fb3c8", font: "inherit" };
 const button = { marginTop: 20, padding: "12px 18px", border: 0, borderRadius: 8, background: "#0b5fff", color: "white", fontWeight: 700 };
+const dashboard = { minHeight: "100vh", display: "flex", background: "#f6f8fb", fontFamily: "Inter, Arial, sans-serif", color: "#16202a" };
+const sidebar = { width: 205, padding: 20, boxSizing: "border-box" as const, background: "white", borderRight: "1px solid #dce3ea", display: "flex", flexDirection: "column" as const, gap: 20 };
+const brand = { display: "flex", gap: 9, alignItems: "center", fontSize: 18, color: "#102a43" };
+const sideNav = { display: "grid", gap: 5 };
+const navItem = { display: "block", padding: "10px 12px", borderRadius: 8, color: "#202d3a", textDecoration: "none", fontWeight: 600, fontSize: 14 };
+const activeNav = { ...navItem, background: "#dff6e6", color: "#14532d" };
+const dashboardContent = { flex: 1, padding: 28, minWidth: 0 };
+const dashboardHeader = { display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, flexWrap: "wrap" };
+const dateBar = { margin: "20px 0", marginLeft: "auto", width: "fit-content", background: "white", border: "1px solid #dce3ea", borderRadius: 9, padding: "10px 14px", fontWeight: 700, fontSize: 14 };
+const summaryGrid = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))", gap: 12, marginBottom: 18 };
+const summaryCard = { display: "grid", gap: 6, background: "white", padding: 17, border: "1px solid #e0e6ec", borderRadius: 11, boxShadow: "0 1px 2px rgba(16,42,67,.04)" };
+const dashboardGrid = { display: "grid", gridTemplateColumns: "repeat(6, minmax(0, 1fr))", gap: 14 };
+const dashCard = { gridColumn: "span 2", background: "white", border: "1px solid #e0e6ec", borderRadius: 11, padding: 17, boxShadow: "0 1px 2px rgba(16,42,67,.04)", minWidth: 0 };
+const chart = { height: 180, marginTop: 10, borderTop: "1px solid #e7edf2", background: "repeating-linear-gradient(to bottom, transparent 0, transparent 35px, #edf2f6 36px)" };
+const donut = { width: 140, height: 140, margin: "10px auto", borderRadius: "50%", display: "grid", placeItems: "center", textAlign: "center" as const, background: "radial-gradient(white 0 42%, transparent 43%), conic-gradient(#0a8f39 0 38%, #65c96f 38% 62%, #c9ead0 62% 80%, #e5e7eb 80% 100%)" };
+const successBox = { padding: 16, borderRadius: 9, background: "#eaf9ed", color: "#14532d" };
+const dashButton = { display: "inline-block", border: "1px solid #16803c", borderRadius: 7, padding: "8px 12px", background: "white", color: "#14532d", fontWeight: 700, textDecoration: "none", cursor: "pointer" };
+const dashTable = { width: "100%", borderCollapse: "collapse" as const, fontSize: 13 };
+const seeAll = { float: "right" as const, color: "#16803c", fontSize: 13 };
+const confirmed = { float: "right" as const, padding: "3px 8px", borderRadius: 999, background: "#dcfce7", color: "#166534", fontSize: 12, fontWeight: 700 };
+const pending = { ...confirmed, background: "#fef3c7", color: "#854d0e" };
