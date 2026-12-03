@@ -1,125 +1,61 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "@remix-run/node";
 import { json } from "@remix-run/node";
 import { Form, Link, useActionData, useLoaderData } from "@remix-run/react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createProviderCatalogProduct, deleteProviderCatalogProduct, getProviderCatalogVendor, listProviderCatalogProducts, requireProviderPortalSession, updateProviderCatalogProduct } from "../models/provider-portal.server";
 import { requireProviderCustomerSession, usesNativeProviderAccounts } from "../models/provider-customer-auth.server";
 import { noCacheHeaders } from "../utils/no-cache";
 
-async function requireProviderIdentity(request: Request) {
-  return usesNativeProviderAccounts() ? requireProviderCustomerSession(request) : requireProviderPortalSession(request);
-}
+async function identity(request: Request) { return usesNativeProviderAccounts() ? requireProviderCustomerSession(request) : requireProviderPortalSession(request); }
+const valueOf = (data: FormData, key: string) => String(data.get(key) || "").trim();
+const offerTypeOf = (data: FormData) => { const value = valueOf(data, "offerType"); if (value !== "product" && value !== "service") throw new Error("Selecciona Producto o Servicio."); return value; };
+const mediaOf = (data: FormData) => { const files = data.getAll("media").filter((file): file is File => file instanceof File && file.size > 0); if (files.length > 5) throw new Error("Puedes adjuntar un maximo de 5 archivos."); return files; };
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  const session = await requireProviderIdentity(request);
+  const session = await identity(request);
   const [vendor, products] = await Promise.all([getProviderCatalogVendor(session.applicationHandle), listProviderCatalogProducts(session.applicationHandle)]);
-  const profileSaved = new URL(request.url).searchParams.get("profile_saved") === "1";
-  return json({ vendor, products, profileSaved }, { headers: noCacheHeaders() });
+  return json({ vendor, products }, { headers: noCacheHeaders() });
 };
-
 export const action = async ({ request }: ActionFunctionArgs) => {
-  const session = await requireProviderIdentity(request);
-  const data = await request.formData();
-  const value = (key: string) => String(data.get(key) || "").trim();
-  const offerType = () => { const type = value("offerType"); if (type !== "product" && type !== "service") throw new Error("Selecciona Producto o Servicio."); return type; };
-  const media = () => { const files = data.getAll("media").filter((file): file is File => file instanceof File && file.size > 0); if (files.length > 5) throw new Error("Puedes adjuntar un máximo de 5 archivos."); return files; };
+  const session = await identity(request); const data = await request.formData(); const intent = valueOf(data, "intent");
   try {
-    if (value("intent") === "create") {
-      await createProviderCatalogProduct(session.applicationHandle, { title: value("title"), descriptionHtml: value("descriptionHtml"), price: value("price"), offerType: offerType(), media: media() });
-      return json({ ok: "Producto creado como borrador." }, { headers: noCacheHeaders() });
+    if (intent === "create") {
+      await createProviderCatalogProduct(session.applicationHandle, { title: valueOf(data, "title"), descriptionHtml: valueOf(data, "descriptionHtml"), price: valueOf(data, "price"), offerType: offerTypeOf(data), media: mediaOf(data) });
+      return json({ ok: "Oferta creada como borrador." }, { headers: noCacheHeaders() });
     }
-    if (value("intent") === "update") {
-      const status = value("status");
-      if (!["DRAFT", "ACTIVE", "ARCHIVED"].includes(status)) throw new Error("Estado de producto no válido.");
-      await updateProviderCatalogProduct(session.applicationHandle, { id: value("id"), title: value("title"), descriptionHtml: value("descriptionHtml"), price: value("price"), status: status as "DRAFT" | "ACTIVE" | "ARCHIVED", offerType: offerType(), media: media() });
-      return json({ ok: "Producto actualizado." }, { headers: noCacheHeaders() });
+    if (intent === "update") {
+      const status = valueOf(data, "status"); if (!["DRAFT", "ACTIVE", "ARCHIVED"].includes(status)) throw new Error("Estado no valido.");
+      await updateProviderCatalogProduct(session.applicationHandle, { id: valueOf(data, "id"), title: valueOf(data, "title"), descriptionHtml: valueOf(data, "descriptionHtml"), price: valueOf(data, "price"), status: status as "DRAFT" | "ACTIVE" | "ARCHIVED", offerType: offerTypeOf(data), media: mediaOf(data) });
+      return json({ ok: "Oferta actualizada." }, { headers: noCacheHeaders() });
     }
-    if (value("intent") === "delete") {
-      await deleteProviderCatalogProduct(session.applicationHandle, value("id"));
-      return json({ ok: "Producto eliminado permanentemente." }, { headers: noCacheHeaders() });
-    }
-    throw new Error("Acción de catálogo no válida.");
+    if (intent === "delete") { await deleteProviderCatalogProduct(session.applicationHandle, valueOf(data, "id")); return json({ ok: "Producto eliminado permanentemente." }, { headers: noCacheHeaders() }); }
+    throw new Error("Accion no valida.");
   } catch (error) {
-    return json({ error: error instanceof Error ? error.message : "No se pudo actualizar el catálogo." }, { status: 400, headers: noCacheHeaders() });
+    const message = error instanceof Error ? error.message : "No se pudo actualizar el catalogo.";
+    console.error("provider_catalog_action_failed", { intent, message });
+    return json({ error: message }, { status: 400, headers: noCacheHeaders() });
   }
 };
 
+const VIEWS = [["all", "Todos"], ["ACTIVE", "Activos"], ["DRAFT", "Borradores"], ["ARCHIVED", "Archivados"]] as const;
+const labelFor: Record<string, string> = { ACTIVE: "Activo", DRAFT: "Borrador", ARCHIVED: "Archivado" };
 export default function ProviderProducts() {
-  const { vendor, products, profileSaved } = useLoaderData<typeof loader>();
-  const result = useActionData<typeof action>();
-  const [productPendingDeletion, setProductPendingDeletion] = useState<{ id: string; title: string } | null>(null);
-  useEffect(() => {
-    if (result && "ok" in result) setProductPendingDeletion(null);
-  }, [result]);
-  return <main style={pageStyle}>
-    <p style={{ color: "#0b5fff", fontWeight: 700 }}>LA COCHERA PLACE · PROVEEDORES</p>
-    <Link to="/provider" style={backLinkStyle}>← Volver al perfil</Link>
-    <h1>Mis productos</h1>
-    <p>Gestionas exclusivamente el catálogo de <strong>{vendor}</strong>. Los productos nuevos se crean como borrador.</p>
-    {profileSaved ? <p style={successStyle}>Perfil guardado correctamente. Ya puedes gestionar tus productos.</p> : null}
-    {result && "ok" in result ? <p style={successStyle}>{result.ok}</p> : null}
-    {result && "error" in result ? <p style={errorStyle}>{result.error}</p> : null}
-    <section style={sectionStyle}>
-      <h2>Añadir producto</h2>
-      <Form method="post" encType="multipart/form-data" style={formStyle}>
-        <input type="hidden" name="intent" value="create" />
-        <label style={labelStyle}>Título<input name="title" required style={inputStyle} /></label>
-        <label style={labelStyle}>Precio (PEN)<input name="price" required inputMode="decimal" placeholder="0.00" style={inputStyle} /></label>
-        <label style={labelStyle}>Tipo<select name="offerType" defaultValue="product" style={inputStyle}><option value="product">Producto</option><option value="service">Servicio</option></select></label>
-        <label style={labelStyle}>Medios<input name="media" type="file" multiple accept="image/*,video/*" style={inputStyle} /><small>Hasta 5 imágenes o vídeos. Shopify procesa y valida cada archivo.</small></label>
-        <label style={{ ...labelStyle, gridColumn: "1 / -1" }}>Descripción<textarea name="descriptionHtml" style={{ ...inputStyle, minHeight: 96 }} /></label>
-        <button type="submit" style={buttonStyle}>Crear borrador</button>
-      </Form>
-    </section>
-    <section style={sectionStyle}>
-      <h2>Productos existentes ({products.length})</h2>
-      {products.length === 0 ? <p>Aún no hay productos asociados a tu catálogo.</p> : products.map((product) => {
-        const primaryVariant = product.variants[0];
-        return <Form method="post" encType="multipart/form-data" key={product.id} style={{ ...formStyle, ...productStyle }}>
-          <input type="hidden" name="intent" value="update" /><input type="hidden" name="id" value={product.id} />
-          {product.featuredImageUrl ? <img src={product.featuredImageUrl} alt="" width={88} height={88} style={{ objectFit: "cover", borderRadius: 8 }} /> : null}
-          {product.media.length ? <div style={{ gridColumn: "1 / -1", display: "flex", gap: 8, flexWrap: "wrap" }}><strong style={{ width: "100%" }}>Galería ({product.media.length})</strong>{product.media.map((media, index) => <div key={index} style={{ width: 92 }}><div style={{ width: 88, height: 66, border: "1px solid #d9e2ec", borderRadius: 8, overflow: "hidden", display: "grid", placeItems: "center", background: "#f3f6fa" }}>{media.previewUrl ? <img src={media.previewUrl} alt={media.type === "VIDEO" ? "Miniatura de vídeo" : "Imagen de producto"} width={88} height={66} style={{ objectFit: "cover" }} /> : <span>{media.type === "VIDEO" ? "▶ Vídeo" : "Imagen"}</span>}</div><small>{media.type === "VIDEO" ? "Vídeo" : "Imagen"} · {media.status}</small></div>)}</div> : <p style={{ gridColumn: "1 / -1", margin: 0, color: "#486581" }}>Aún no has añadido medios.</p>}
-          <label style={labelStyle}>Título<input name="title" required defaultValue={product.title} style={inputStyle} /></label>
-          <label style={labelStyle}>Precio principal (PEN)<input name="price" required inputMode="decimal" defaultValue={primaryVariant?.price || "0.00"} style={inputStyle} /></label>
-          <label style={labelStyle}>Tipo<select name="offerType" defaultValue={product.offerType} style={inputStyle}><option value="product">Producto</option><option value="service">Servicio</option></select></label>
-          <label style={labelStyle}>Estado<select name="status" defaultValue={product.status} style={inputStyle}><option value="DRAFT">Borrador</option><option value="ACTIVE">Activo</option><option value="ARCHIVED">Archivado</option></select></label>
-          <label style={labelStyle}>Añadir medios<input name="media" type="file" multiple accept="image/*,video/*" style={inputStyle} /><small>Hasta 5 imágenes o vídeos; se añaden a la galería Shopify.</small></label>
-          <label style={{ ...labelStyle, gridColumn: "1 / -1" }}>Descripción<textarea name="descriptionHtml" defaultValue={product.descriptionHtml} style={{ ...inputStyle, minHeight: 96 }} /></label>
-          {product.variants.length > 1 ? <p style={{ gridColumn: "1 / -1", margin: 0, color: "#486581" }}>Este producto tiene {product.variants.length} variantes. Esta pantalla actualiza el precio de la variante principal; las demás requieren gestión por el equipo.</p> : null}
-          <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-            <button type="submit" style={buttonStyle}>Guardar cambios</button>
-            <button type="button" onClick={() => setProductPendingDeletion({ id: product.id, title: product.title })} style={deleteButtonStyle}>Eliminar producto</button>
-          </div>
-        </Form>;
-      })}
-    </section>
-    {productPendingDeletion ? <div role="presentation" style={modalBackdropStyle} onMouseDown={() => setProductPendingDeletion(null)}>
-      <section role="dialog" aria-modal="true" aria-labelledby="delete-product-title" style={modalStyle} onMouseDown={(event) => event.stopPropagation()}>
-        <h2 id="delete-product-title" style={{ marginTop: 0 }}>&iquest;Eliminar producto?</h2>
-        <p>Vas a eliminar permanentemente <strong>{productPendingDeletion.title}</strong>, incluidos sus medios y variantes. Esta acci&oacute;n no se puede deshacer.</p>
-        {result && "error" in result ? <p role="alert" style={errorStyle}>{result.error}</p> : null}
-        <Form method="post" style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-          <input type="hidden" name="intent" value="delete" />
-          <input type="hidden" name="id" value={productPendingDeletion.id} />
-          <button type="button" onClick={() => setProductPendingDeletion(null)} style={cancelButtonStyle}>Cancelar</button>
-          <button type="submit" style={deleteButtonStyle}>S&iacute;, eliminar permanentemente</button>
-        </Form>
-      </section>
-    </div> : null}
+  const { vendor, products } = useLoaderData<typeof loader>(); const result = useActionData<typeof action>();
+  const [view, setView] = useState<(typeof VIEWS)[number][0]>("all"); const [query, setQuery] = useState(""); const [createOpen, setCreateOpen] = useState(false); const [editingId, setEditingId] = useState<string | null>(null); const [deleting, setDeleting] = useState<{id:string;title:string}|null>(null);
+  useEffect(() => { if (result && "ok" in result) { setCreateOpen(false); setEditingId(null); setDeleting(null); } }, [result]);
+  const visible = useMemo(() => products.filter((p) => (view === "all" || p.status === view) && (!query.trim() || p.title.toLowerCase().includes(query.trim().toLowerCase()))), [products, view, query]);
+  const editing = products.find((p) => p.id === editingId);
+  const count = (status: string) => products.filter((p) => p.status === status).length;
+  return <main style={page}><nav style={crumb}><Link to="/provider" style={link}>Perfil del negocio</Link><span>/</span><strong>Productos</strong></nav><header style={header}><div><h1 style={{margin:0}}>Productos</h1><p style={muted}>Gestiona las ofertas de <strong>{vendor}</strong>.</p></div><button type="button" onClick={() => {setEditingId(null);setCreateOpen(true);}} style={primary}>Anadir oferta</button></header>
+    <section style={metrics}><Metric label="Ofertas totales" value={products.length}/><Metric label="Activas" value={count("ACTIVE")}/><Metric label="Borradores" value={count("DRAFT")}/></section>
+    {result && "ok" in result ? <p role="status" style={success}>{result.ok}</p> : null}{result && "error" in result && !deleting ? <p role="alert" style={errorStyle}>{result.error}</p> : null}
+    {createOpen ? <section style={editor}><TitleBar title="Anadir oferta" onClose={() => setCreateOpen(false)}/><CatalogForm intent="create" submit="Crear borrador"/></section> : null}
+    {editing ? <section style={editor}><TitleBar title="Editar oferta" onClose={() => setEditingId(null)}/><CatalogForm intent="update" product={editing} submit="Guardar cambios"/></section> : null}
+    <section style={panel}><div style={toolbar}><div style={views}>{VIEWS.map(([id, label]) => <button key={id} type="button" onClick={() => setView(id)} style={{...viewButton,...(view===id?selectedView:{})}}>{label}</button>)}</div><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar productos" aria-label="Buscar productos" style={search}/></div><div style={{overflowX:"auto"}}><table style={table}><thead><tr><th/><th>Producto</th><th>Estado</th><th>Precio</th><th>Tipo</th><th>Medios</th><th/></tr></thead><tbody>{visible.map((p) => <tr key={p.id}><td><input type="checkbox" aria-label={`Seleccionar ${p.title}`}/></td><td><div style={productCell}>{p.featuredImageUrl ? <img src={p.featuredImageUrl} alt="" width={44} height={44} style={image}/> : <span style={placeholder}>Sin imagen</span>}<button type="button" onClick={() => {setCreateOpen(false);setEditingId(p.id);}} style={nameButton}>{p.title}</button></div></td><td><span style={{...badge,...(p.status==="ACTIVE"?green:p.status==="DRAFT"?blue:gray)}}>{labelFor[p.status]||p.status}</span></td><td>S/ {p.variants[0]?.price||"0.00"}</td><td>{p.offerType==="service"?"Servicio":"Producto"}</td><td>{p.media.length}</td><td><details style={{position:"relative"}}><summary style={more}>Mas acciones</summary><div style={menu}><button type="button" onClick={() => {setCreateOpen(false);setEditingId(p.id);}} style={menuButton}>Editar</button><button type="button" onClick={() => setDeleting({id:p.id,title:p.title})} style={{...menuButton,color:"#b42318"}}>Eliminar producto</button></div></details></td></tr>)}</tbody></table></div>{visible.length ? <p style={muted}>Mostrando {visible.length} de {products.length} productos.</p> : <p style={muted}>No hay productos en esta vista.</p>}</section>
+    {deleting ? <div role="presentation" style={overlay} onMouseDown={() => setDeleting(null)}><section role="dialog" aria-modal="true" aria-labelledby="delete-title" style={modal} onMouseDown={(e)=>e.stopPropagation()}><h2 id="delete-title">&iquest;Eliminar producto?</h2><p>Vas a eliminar permanentemente <strong>{deleting.title}</strong>, incluidos sus medios y variantes.</p>{result && "error" in result ? <p role="alert" style={errorStyle}>{result.error}</p> : null}<Form method="post" style={{display:"flex",gap:12}}><input type="hidden" name="intent" value="delete"/><input type="hidden" name="id" value={deleting.id}/><button type="button" onClick={()=>setDeleting(null)} style={secondary}>Cancelar</button><button type="submit" style={danger}>Si, eliminar permanentemente</button></Form></section></div> : null}
   </main>;
 }
-
-const pageStyle = { maxWidth: 900, margin: "48px auto", padding: "0 24px", fontFamily: "Inter, Arial, sans-serif", color: "#102a43" };
-const sectionStyle = { marginTop: 28, padding: 24, border: "1px solid #d9e2ec", borderRadius: 16 };
-const formStyle = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 16 };
-const productStyle = { marginTop: 20, paddingTop: 20, borderTop: "1px solid #d9e2ec" };
-const labelStyle = { display: "grid", gap: 6, fontWeight: 600, fontSize: 14 };
-const inputStyle = { width: "100%", boxSizing: "border-box" as const, padding: 10, borderRadius: 8, border: "1px solid #9fb3c8", font: "inherit" };
-const buttonStyle = { width: "fit-content", padding: "12px 18px", border: 0, borderRadius: 8, background: "#0b5fff", color: "white", fontWeight: 700, cursor: "pointer" };
-const deleteButtonStyle = { width: "fit-content", padding: "12px 18px", border: "1px solid #b42318", borderRadius: 8, background: "#b42318", color: "white", fontWeight: 700, cursor: "pointer" };
-const cancelButtonStyle = { width: "fit-content", padding: "12px 18px", border: "1px solid #486581", borderRadius: 8, background: "white", color: "#102a43", fontWeight: 700, cursor: "pointer" };
-const modalBackdropStyle = { position: "fixed" as const, inset: 0, zIndex: 20, display: "grid", placeItems: "center", padding: 24, background: "rgba(16, 42, 67, 0.58)" };
-const modalStyle = { width: "min(100%, 520px)", padding: 24, borderRadius: 16, background: "white", boxShadow: "0 20px 56px rgba(0, 0, 0, 0.26)" };
-const backLinkStyle = { color: "#0b5fff", fontWeight: 700 };
-const successStyle = { padding: 12, borderRadius: 8, background: "#e3f9e5", color: "#16803c" };
-const errorStyle = { padding: 12, borderRadius: 8, background: "#ffe3e3", color: "#b42318" };
+function Metric({label,value}:{label:string;value:number}) { return <div style={metric}><span>{label}</span><strong>{value}</strong></div>; }
+function TitleBar({title,onClose}:{title:string;onClose:()=>void}) { return <div style={titleBar}><div><h2 style={{margin:0}}>{title}</h2><p style={muted}>Producto nativo de Shopify.</p></div><button type="button" onClick={onClose} style={secondary}>Cerrar</button></div>; }
+function CatalogForm({intent,product,submit}:{intent:"create"|"update";product?:any;submit:string}) { return <Form method="post" encType="multipart/form-data" style={form}><input type="hidden" name="intent" value={intent}/>{product?<input type="hidden" name="id" value={product.id}/>:null}<label>Titulo<input name="title" required defaultValue={product?.title||""} style={input}/></label><label>Precio (PEN)<input name="price" required inputMode="decimal" defaultValue={product?.variants[0]?.price||""} style={input}/></label><label>Tipo<select name="offerType" defaultValue={product?.offerType||"product"} style={input}><option value="product">Producto</option><option value="service">Servicio</option></select></label>{product?<label>Estado<select name="status" defaultValue={product.status} style={input}><option value="DRAFT">Borrador</option><option value="ACTIVE">Activo</option><option value="ARCHIVED">Archivado</option></select></label>:null}<label>Anadir medios<input name="media" type="file" multiple accept="image/*,video/*" style={input}/><small>Hasta 5 archivos.</small></label><label style={{gridColumn:"1 / -1"}}>Descripcion<textarea name="descriptionHtml" defaultValue={product?.descriptionHtml||""} style={{...input,minHeight:100}}/></label><button type="submit" style={primary}>{submit}</button></Form>; }
+const page={maxWidth:1180,margin:"36px auto",padding:"0 28px 64px",fontFamily:"Inter,Arial,sans-serif",color:"#102a43"}; const crumb={display:"flex",gap:8,marginBottom:28,fontSize:14}; const link={color:"#0b5fff",fontWeight:700}; const header={display:"flex",justifyContent:"space-between",gap:20,flexWrap:"wrap",alignItems:"flex-start",marginBottom:24}; const muted={color:"#486581",margin:"8px 0 0"}; const metrics={display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))",gap:12,marginBottom:28}; const metric={display:"grid",gap:8,padding:20,border:"1px solid #d9e2ec",borderRadius:12,background:"#fff",color:"#486581"}; const panel={padding:20,border:"1px solid #d9e2ec",borderRadius:14,background:"#fff"}; const toolbar={display:"flex",justifyContent:"space-between",gap:16,flexWrap:"wrap",borderBottom:"1px solid #d9e2ec",paddingBottom:16}; const views={display:"flex",gap:4,flexWrap:"wrap"}; const viewButton={border:0,background:"transparent",padding:"9px 12px",borderRadius:8,fontWeight:700,cursor:"pointer",color:"#486581"}; const selectedView={background:"#e8f0fe",color:"#0b5fff"}; const search={minWidth:240,padding:"10px 12px",border:"1px solid #9fb3c8",borderRadius:8,font:"inherit"}; const table={width:"100%",minWidth:820,borderCollapse:"collapse" as const}; const productCell={display:"flex",alignItems:"center",gap:12}; const image={objectFit:"cover" as const,borderRadius:7,border:"1px solid #d9e2ec"}; const placeholder={width:44,height:44,display:"grid",placeItems:"center",fontSize:10,background:"#f3f6fa",borderRadius:7,color:"#627d98"}; const nameButton={border:0,padding:0,background:"transparent",font:"inherit",fontWeight:700,cursor:"pointer",textAlign:"left" as const,color:"#102a43"}; const badge={display:"inline-block",borderRadius:999,padding:"4px 8px",fontSize:12,fontWeight:700}; const green={background:"#dcfce7",color:"#16803c"}; const blue={background:"#e8f0fe",color:"#1557b0"}; const gray={background:"#edf2f7",color:"#486581"}; const more={cursor:"pointer",listStyle:"none",color:"#0b5fff",fontWeight:700,whiteSpace:"nowrap"}; const menu={position:"absolute" as const,right:0,top:28,zIndex:5,minWidth:170,padding:6,background:"#fff",border:"1px solid #d9e2ec",borderRadius:8,boxShadow:"0 8px 24px rgba(16,42,67,.16)"}; const menuButton={display:"block",width:"100%",padding:"9px 10px",border:0,background:"transparent",textAlign:"left" as const,font:"inherit",cursor:"pointer"}; const editor={padding:24,marginBottom:24,border:"1px solid #b9d0ee",borderRadius:14,background:"#f7fbff"}; const titleBar={display:"flex",justifyContent:"space-between",gap:16,marginBottom:20}; const form={display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(210px,1fr))",gap:16}; const input={width:"100%",boxSizing:"border-box" as const,padding:10,borderRadius:8,border:"1px solid #9fb3c8",font:"inherit"}; const primary={width:"fit-content",padding:"11px 16px",border:0,borderRadius:8,background:"#0b5fff",color:"#fff",fontWeight:700,cursor:"pointer"}; const secondary={width:"fit-content",padding:"10px 14px",border:"1px solid #627d98",borderRadius:8,background:"#fff",color:"#102a43",fontWeight:700,cursor:"pointer"}; const danger={width:"fit-content",padding:"10px 14px",border:"1px solid #b42318",borderRadius:8,background:"#b42318",color:"#fff",fontWeight:700,cursor:"pointer"}; const success={padding:12,borderRadius:8,background:"#e3f9e5",color:"#16803c",marginBottom:20}; const errorStyle={padding:12,borderRadius:8,background:"#ffe3e3",color:"#b42318",marginBottom:16}; const overlay={position:"fixed" as const,inset:0,zIndex:20,display:"grid",placeItems:"center",padding:24,background:"rgba(16,42,67,.58)"}; const modal={width:"min(100%,520px)",padding:24,borderRadius:16,background:"#fff",boxShadow:"0 20px 56px rgba(0,0,0,.26)"};
