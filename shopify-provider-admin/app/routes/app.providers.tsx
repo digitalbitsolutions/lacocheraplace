@@ -4,7 +4,7 @@ import { useLoaderData, useSearchParams } from "@remix-run/react";
 import { useMemo } from "react";
 import { BlockStack, Card, EmptyState, InlineGrid, InlineStack, Layout, Page, Pagination, Text, TextField } from "@shopify/polaris";
 import { TitleBar } from "@shopify/app-bridge-react";
-import { parseBusinessHours, WEEK_DAYS, type WeekDay } from "../models/business-hours";
+import { resolveBusinessHours, WEEK_DAYS, type WeekDay } from "../models/business-hours";
 import { requireOwnerAdmin } from "../models/access.server";
 import { listApprovedProviderProfiles } from "../models/provider-applications.server";
 
@@ -72,7 +72,7 @@ export default function ProvidersIndex() {
           <Card background="bg-surface-secondary">
             <BlockStack gap="200">
               <Text as="h3" variant="headingSm">Horario de atención</Text>
-              <BusinessHoursSummary raw={profile.businessHours} />
+              <BusinessHoursSummary raw={profile.businessHours} legacyRaw={profile.openingHours} />
             </BlockStack>
           </Card>
         </InlineGrid>
@@ -90,10 +90,14 @@ function Details({ title, lines }: { title: string; lines: string[] }) {
   return <BlockStack gap="100"><Text as="h3" variant="headingSm">{title}</Text>{lines.filter(Boolean).map((line) => <Text as="p" key={line} tone="subdued">{line}</Text>)}</BlockStack>;
 }
 
-function BusinessHoursSummary({ raw }: { raw: string }) {
-  const hours = parseBusinessHours(raw);
-  if (!hours) return <Text as="p" tone="subdued">Horario estructurado aún no configurado.</Text>;
+function BusinessHoursSummary({ raw, legacyRaw }: { raw: string; legacyRaw: string }) {
+  const hours = resolveBusinessHours(raw, legacyRaw);
+  if (!hours) return <BlockStack gap="100">
+    <Text as="p" tone="subdued">Horario estructurado aún no configurado.</Text>
+    <Text as="p" tone="subdued">Sonda de horario: `business_hours` {raw.trim() ? "no tiene un JSON válido" : "está vacío"} ({raw.trim().length} caracteres); `opening_hours` {legacyRaw.trim() ? "es texto no convertible" : "está vacío"} ({legacyRaw.trim().length} caracteres).</Text>
+  </BlockStack>;
   return <BlockStack gap="100">
+    {!raw.trim() && legacyRaw.trim() ? <Text as="p" tone="subdued">Horario heredado: se migrará al guardar el perfil.</Text> : null}
     <Text as="p" tone="subdued">{hours.timezone}</Text>
     {WEEK_DAYS.map((day) => {
       const schedule = hours.weekly_hours[day];

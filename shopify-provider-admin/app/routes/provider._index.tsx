@@ -3,11 +3,26 @@ import { json, redirect } from "@remix-run/node";
 import { Form, Link, useActionData, useLoaderData, useNavigation } from "@remix-run/react";
 import { useEffect, useRef, useState } from "react";
 import { ProviderBusinessHours } from "../components/provider-business-hours";
+import { defaultBusinessHours, WEEK_DAYS } from "../models/business-hours";
 import { requireProviderCustomerSession, usesNativeProviderAccounts } from "../models/provider-customer-auth.server";
 import { getProviderPortalProfile, requireProviderPortalSession, saveProviderPortalProfile, uploadProviderPortalLogo } from "../models/provider-portal.server";
 import { noCacheHeaders } from "../utils/no-cache";
 
 async function identity(request: Request) { return usesNativeProviderAccounts() ? requireProviderCustomerSession(request) : requireProviderPortalSession(request); }
+
+function businessHoursFromNativeFields(data: FormData, country: string) {
+  const hasOpenDay = WEEK_DAYS.some((day) => data.get(`businessHours.${day}.open`) === "1");
+  if (!hasOpenDay) return "";
+  const hours = defaultBusinessHours(country.toLocaleLowerCase("es").includes("espa") ? "Europe/Madrid" : "America/Lima");
+  for (const day of WEEK_DAYS) {
+    if (data.get(`businessHours.${day}.open`) !== "1") continue;
+    const start = String(data.get(`businessHours.${day}.interval.0.start`) || "");
+    const end = String(data.get(`businessHours.${day}.interval.0.end`) || "");
+    if (!start || !end) continue;
+    hours.weekly_hours[day] = { status: "open", intervals: [{ start, end, ends_next_day: end < start }] };
+  }
+  return JSON.stringify(hours);
+}
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const session = await identity(request);
@@ -20,7 +35,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   const data = await request.formData();
   const value = (key: string) => String(data.get(key) || "").trim();
   try {
-    const submittedBusinessHours = value("businessHours");
+    const submittedBusinessHours = value("businessHours") || businessHoursFromNativeFields(data, value("country"));
     console.info("provider_profile_save", {
       business_hours_present: Boolean(submittedBusinessHours),
       business_hours_length: submittedBusinessHours.length,
@@ -95,11 +110,10 @@ export default function ProviderPortal() {
   const { email, profile, profileSaved, googleKey } = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
   const navigation = useNavigation();
-  const [businessHours, setBusinessHours] = useState(profile.businessHours);
   const saving = navigation.state === "submitting";
   const uploadingLogo = saving && navigation.formData?.get("logo") instanceof File && navigation.formData.get("logo")?.size > 0;
   const field = (name: string, text: string, required = false, type = "text") => <label style={label}>{text}<input name={name} type={type} required={required} defaultValue={profile[name as keyof typeof profile]} style={input} /></label>;
-  return <main style={page}><p style={{ color: "#0b5fff", fontWeight: 700 }}>LA COCHERA PLACE · PROVEEDORES</p><h1>Bienvenido a tu panel de proveedor</h1><p><Link to="/provider/products">Gestionar mis productos →</Link></p><p>Tu acceso está activo para <strong>{email}</strong>.</p><section style={profileSection}><h2>Completa tu perfil</h2><p>Gestiona los datos de tu negocio e imagen corporativa.</p><Form method="post" encType="multipart/form-data"><div style={grid}>{field("displayName", "Nombre comercial", true)}{field("legalName", "Razón social")}{field("catalogVendorName", "Nombre para el catálogo")}{field("contactName", "Persona de contacto")}{field("phone", "Teléfono")}{field("whatsapp", "WhatsApp")}<AddressPicker profile={profile} apiKey={googleKey} />{field("addressLine2", "Dirección (complemento)")}{field("websiteUrl", "Web", false, "url")}<label style={label}>Logo<input name="logo" type="file" accept="image/png,image/jpeg,image/webp" disabled={saving} style={input} /><small style={{ fontWeight: 400 }}>PNG, JPG o WebP; hasta 5 MB.</small></label><input name="logoSourceUrl" type="hidden" value={profile.logoSourceUrl} readOnly />{profile.logoSourceUrl ? <img src={profile.logoSourceUrl} alt="Logo actual" width={96} height={96} style={{ objectFit: "contain", border: "1px solid #d9e2ec", borderRadius: 8 }} /> : null}</div><label style={{ ...label, marginTop: 16 }}>Descripción<textarea name="description" defaultValue={profile.description} style={{ ...input, minHeight: 110 }} /></label><input name="openingHours" type="hidden" value={profile.openingHours} readOnly /><input name="businessHours" type="hidden" value={businessHours} readOnly /><ProviderBusinessHours value={profile.businessHours} country={profile.country} disabled={saving} onChange={setBusinessHours} />{profileSaved ? <p style={{ color: "#16803c" }}>Perfil guardado correctamente.</p> : null}{saving ? <p role="status" style={{ color: "#0b5fff" }}>{uploadingLogo ? "Subiendo y procesando el logo en Shopify..." : "Guardando perfil..."}</p> : null}{result?.error ? <p role="alert" style={{ color: "#b42318" }}>{result.error}</p> : null}<button type="submit" disabled={saving} style={{ ...button, opacity: saving ? 0.7 : 1 }}>{uploadingLogo ? "Subiendo logo..." : saving ? "Guardando..." : "Guardar perfil"}</button></Form></section></main>;
+  return <main style={page}><p style={{ color: "#0b5fff", fontWeight: 700 }}>LA COCHERA PLACE · PROVEEDORES</p><h1>Bienvenido a tu panel de proveedor</h1><p><Link to="/provider/products">Gestionar mis productos →</Link></p><p>Tu acceso está activo para <strong>{email}</strong>.</p><section style={profileSection}><h2>Completa tu perfil</h2><p>Gestiona los datos de tu negocio e imagen corporativa.</p><Form method="post" encType="multipart/form-data"><div style={grid}>{field("displayName", "Nombre comercial", true)}{field("legalName", "Razón social")}{field("catalogVendorName", "Nombre para el catálogo")}{field("contactName", "Persona de contacto")}{field("phone", "Teléfono")}{field("whatsapp", "WhatsApp")}<AddressPicker profile={profile} apiKey={googleKey} />{field("addressLine2", "Dirección (complemento)")}{field("websiteUrl", "Web", false, "url")}<label style={label}>Logo<input name="logo" type="file" accept="image/png,image/jpeg,image/webp" disabled={saving} style={input} /><small style={{ fontWeight: 400 }}>PNG, JPG o WebP; hasta 5 MB.</small></label><input name="logoSourceUrl" type="hidden" value={profile.logoSourceUrl} readOnly />{profile.logoSourceUrl ? <img src={profile.logoSourceUrl} alt="Logo actual" width={96} height={96} style={{ objectFit: "contain", border: "1px solid #d9e2ec", borderRadius: 8 }} /> : null}</div><label style={{ ...label, marginTop: 16 }}>Descripción<textarea name="description" defaultValue={profile.description} style={{ ...input, minHeight: 110 }} /></label><input name="openingHours" type="hidden" value={profile.openingHours} readOnly /><ProviderBusinessHours value={profile.businessHours} country={profile.country} disabled={saving} />{profileSaved ? <p style={{ color: "#16803c" }}>Perfil guardado correctamente.</p> : null}{saving ? <p role="status" style={{ color: "#0b5fff" }}>{uploadingLogo ? "Subiendo y procesando el logo en Shopify..." : "Guardando perfil..."}</p> : null}{result?.error ? <p role="alert" style={{ color: "#b42318" }}>{result.error}</p> : null}<button type="submit" disabled={saving} style={{ ...button, opacity: saving ? 0.7 : 1 }}>{uploadingLogo ? "Subiendo logo..." : saving ? "Guardando..." : "Guardar perfil"}</button></Form></section></main>;
 }
 
 const page = { maxWidth: 980, margin: "48px auto", padding: "0 24px", fontFamily: "Inter, Arial, sans-serif", color: "#102a43" };

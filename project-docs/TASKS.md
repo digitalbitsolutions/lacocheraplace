@@ -677,3 +677,19 @@ Evitar bloqueos por credenciales Shopify Admin API y tener recuperacion operativ
 - [ ] Hacer enlazable el nombre del proveedor que se muestra sobre la imagen en las fichas de producto o servicio; debe abrir una ruta pública válida con todos sus productos y servicios.
 - [ ] Sustituir el enlace de vendor no soportado (`/collections/vendors?q=…`, que devuelve 404 en el tema actual) por la plantilla pública de catálogo de proveedor que se implemente.
 - [ ] Criterio de validación: probar búsqueda por ciudad, dirección sugerida y ficha de proveedor en escritorio y móvil.
+
+## Siguiente lote: catálogo y disponibilidad del proveedor (registrado 2026-12-02)
+
+### Requisitos confirmados
+- [x] Al crear o editar una oferta desde `/provider/products`, el proveedor elige explícitamente entre `Producto` y `Servicio`. El valor se persiste en el metafield nativo de Shopify `lcp.offer_type`, sin inferirlo por título, vendor o colección (`2026-12-02`).
+- [x] El proveedor puede cargar hasta cinco medios por envío (imágenes o vídeo) al crear o editar una oferta. Se adjuntan como media nativa Shopify al producto propio; la vista muestra galería, miniaturas/indicador de vídeo y estado de procesamiento (`2026-12-02`).
+- [ ] Si el tipo es `Servicio`, el formulario debe permitir definir disponibilidad. La disponibilidad debe calcularse a partir de `business_hours` del `provider_profile`, respetando zona horaria, cierres, franjas partidas y tramos que terminan al día siguiente.
+- [ ] Definir antes de implementar el contrato de reservas: duración del servicio, antelación mínima, intervalo entre citas, capacidad por franja y comportamiento cuando el proveedor no haya configurado horario. No habilitar reservas automáticas hasta que ese contrato y su UI estén aprobados.
+
+### Incidencia a resolver primero: horario no visible para el owner
+- [x] Verificar en producción que el proveedor guardó `business_hours` en su `provider_profile` y que no quedó solo el campo legado `opening_hours`.
+- [x] Auditar la lectura de ese metaobject en `Laco Prov Admin > Proveedores` (`/app/providers`): definición del campo, consulta GraphQL, parseo JSON y renderizado legible.
+- [x] Corregir el fallo que impedía al owner ver el horario registrado y probarlo con un perfil real, sin modificar horarios de otros proveedores.
+- [x] Aclaración de UX: la captura corresponde a `/provider/products`, el portal del proveedor. El horario debe verse y editarse en `/provider`; la verificación para el owner corresponde al panel embebido `/app/providers`.
+- [x] Criterio de salida: un horario guardado por el proveedor se conserva tras recargar, aparece legible para el owner y puede utilizarse como fuente de disponibilidad de servicios.
+- [x] Eliminar el perfil archivado duplicado del correo de prueba tras crear un respaldo privado y bloquear duplicados por correo en cualquier estado.

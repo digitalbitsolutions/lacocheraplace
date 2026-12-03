@@ -15,11 +15,10 @@ const DAY_LABELS: Record<WeekDay, string> = {
   friday: "Viernes", saturday: "Sábado", sunday: "Domingo",
 };
 
-export function ProviderBusinessHours({ value, country, disabled, onChange }: {
+export function ProviderBusinessHours({ value, country, disabled }: {
   value: string;
   country: string;
   disabled?: boolean;
-  onChange?: (value: string) => void;
 }) {
   const fallbackTimezone = country.toLocaleLowerCase("es").includes("espa") ? "Europe/Madrid" : "America/Lima";
   const storedHours = parseBusinessHours(value);
@@ -34,7 +33,6 @@ export function ProviderBusinessHours({ value, country, disabled, onChange }: {
     setConfigured(true);
     setHours((current) => {
       const next = updater(current);
-      onChange?.(JSON.stringify(next));
       return next;
     });
   };
@@ -55,6 +53,7 @@ export function ProviderBusinessHours({ value, country, disabled, onChange }: {
       .provider-hours-header { display: none !important; }
       .provider-hours-row { grid-template-columns: 1fr !important; gap: 9px !important; }
     }`}</style>
+    <input name="businessHours" type="hidden" value={configured ? JSON.stringify(hours) : ""} readOnly />
     <h2 id="business-hours-heading" style={{ margin: 0, fontSize: 27 }}>Horario de atención</h2>
     <p style={subtitle}>Configura cuándo está abierto tu taller. Los horarios comerciales no limitan las compras online.</p>
     {!hasStructuredHours && value.trim() ? <p style={legacyNotice}>El horario anterior se conserva sin cambios. Configura y guarda este horario estructurado para usarlo en adelante.</p> : null}
@@ -78,13 +77,13 @@ export function ProviderBusinessHours({ value, country, disabled, onChange }: {
         const open = schedule.status !== "closed";
         return <div key={day} className="provider-hours-row" style={row}>
           <strong>{DAY_LABELS[day]}</strong>
-          <label style={toggleLabel}><input type="checkbox" checked={open} onChange={(event) => setStatus(day, event.target.checked)} disabled={disabled} /><span style={toggle(open)} aria-hidden="true"><span style={thumb(open)} /></span><span>{open ? "Abierto" : "Cerrado"}</span></label>
+          <label style={toggleLabel}><input name={`businessHours.${day}.open`} value="1" type="checkbox" checked={open} onChange={(event) => setStatus(day, event.target.checked)} disabled={disabled} /><span style={toggle(open)} aria-hidden="true"><span style={thumb(open)} /></span><span>{open ? "Abierto" : "Cerrado"}</span></label>
           <div style={intervals}>
             {schedule.status === "closed" ? <span style={closed}>Cerrado</span> : schedule.status === "open_24h" ? <div style={intervalRow}><span style={allDay}>24 horas</span><button type="button" onClick={() => setAllDay(day, false)} disabled={disabled} style={linkButton}>Cambiar a tramos</button></div> : <>
               {schedule.intervals.map((interval, index) => <div key={`${day}-${index}`} style={intervalRow}>
-                <input aria-label={`Inicio de ${DAY_LABELS[day]}, tramo ${index + 1}`} type="time" value={interval.start} onChange={(event) => updateDay(day, (current) => ({ ...current, intervals: current.intervals.map((item, itemIndex) => itemIndex === index ? { ...item, start: event.target.value, ends_next_day: item.end < event.target.value } : item) }))} disabled={disabled} style={timeInput} />
+                <input name={`businessHours.${day}.interval.${index}.start`} aria-label={`Inicio de ${DAY_LABELS[day]}, tramo ${index + 1}`} type="time" value={interval.start} onChange={(event) => updateDay(day, (current) => ({ ...current, intervals: current.intervals.map((item, itemIndex) => itemIndex === index ? { ...item, start: event.target.value, ends_next_day: item.end < event.target.value } : item) }))} disabled={disabled} style={timeInput} />
                 <span>a</span>
-                <input aria-label={`Fin de ${DAY_LABELS[day]}, tramo ${index + 1}`} type="time" value={interval.end} onChange={(event) => updateDay(day, (current) => ({ ...current, intervals: current.intervals.map((item, itemIndex) => itemIndex === index ? { ...item, end: event.target.value, ends_next_day: event.target.value < item.start } : item) }))} disabled={disabled} style={timeInput} />
+                <input name={`businessHours.${day}.interval.${index}.end`} aria-label={`Fin de ${DAY_LABELS[day]}, tramo ${index + 1}`} type="time" value={interval.end} onChange={(event) => updateDay(day, (current) => ({ ...current, intervals: current.intervals.map((item, itemIndex) => itemIndex === index ? { ...item, end: event.target.value, ends_next_day: event.target.value < item.start } : item) }))} disabled={disabled} style={timeInput} />
                 <label style={nextDay}><input type="checkbox" checked={interval.ends_next_day} onChange={(event) => updateDay(day, (current) => ({ ...current, intervals: current.intervals.map((item, itemIndex) => itemIndex === index ? { ...item, ends_next_day: event.target.checked } : item) }))} disabled={disabled} />Termina al día siguiente</label>
                 <button type="button" aria-label={`Eliminar tramo ${index + 1} de ${DAY_LABELS[day]}`} onClick={() => updateDay(day, (current) => ({ ...current, intervals: current.intervals.filter((_, itemIndex) => itemIndex !== index) }))} disabled={disabled} style={deleteButton}>Eliminar</button>
               </div>)}

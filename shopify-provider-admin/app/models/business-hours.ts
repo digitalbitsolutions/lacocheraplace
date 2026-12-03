@@ -140,6 +140,50 @@ export function parseBusinessHours(raw: string): BusinessHours | null {
   }
 }
 
+type LegacyOpeningHours = {
+  version?: unknown;
+  timezone?: unknown;
+  days?: Array<{
+    day?: unknown;
+    enabled?: unknown;
+    periods?: Array<{ opens?: unknown; closes?: unknown }>;
+  }>;
+};
+
+/** Converts the public-registration JSON into the current business_hours contract. */
+export function parseLegacyOpeningHours(raw: string): BusinessHours | null {
+  if (!raw.trim()) return null;
+  try {
+    const legacy = JSON.parse(raw) as LegacyOpeningHours;
+    if (!Array.isArray(legacy.days)) return null;
+    const timezone = typeof legacy.timezone === "string" && TIMEZONES.has(legacy.timezone)
+      ? legacy.timezone
+      : "America/Lima";
+    const byDay = new Map(legacy.days
+      .filter((entry) => entry && typeof entry.day === "string" && isWeekDay(entry.day))
+      .map((entry) => [entry.day as WeekDay, entry]));
+    if (byDay.size !== WEEK_DAYS.length) return null;
+    const weeklyHours = Object.fromEntries(WEEK_DAYS.map((day) => {
+      const entry = byDay.get(day)!;
+      if (entry.enabled !== true) return [day, { status: "closed", intervals: [] }];
+      const intervals = (Array.isArray(entry.periods) ? entry.periods : []).map((period) => ({
+        start: String(period.opens || ""),
+        end: String(period.closes || ""),
+        ends_next_day: false,
+      }));
+      return [day, { status: "open", intervals }];
+    })) as Record<WeekDay, BusinessHoursDay>;
+    const converted: BusinessHours = { schema_version: BUSINESS_HOURS_SCHEMA_VERSION, timezone, weekly_hours: weeklyHours };
+    return validateBusinessHours(converted).length ? null : converted;
+  } catch {
+    return null;
+  }
+}
+
+export function resolveBusinessHours(businessHours: string, openingHours = ""): BusinessHours | null {
+  return parseBusinessHours(businessHours) || parseLegacyOpeningHours(openingHours);
+}
+
 export function assertBusinessHours(raw: string) {
   let parsed: unknown;
   try { parsed = JSON.parse(raw); } catch { throw new Error("El horario estructurado no contiene JSON válido."); }

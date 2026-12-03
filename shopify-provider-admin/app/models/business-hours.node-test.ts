@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { copyBusinessHoursDay, defaultBusinessHours, validateBusinessHours } from "./business-hours.ts";
+import { copyBusinessHoursDay, defaultBusinessHours, parseLegacyOpeningHours, resolveBusinessHours, validateBusinessHours } from "./business-hours.ts";
 
 function withOpenMonday() {
   const hours = defaultBusinessHours("America/Lima");
@@ -43,4 +43,27 @@ test("rejects invalid time zones and inconsistent overnight declarations", () =>
   hours.timezone = "America/Lima";
   hours.weekly_hours.monday = { status: "open", intervals: [{ start: "22:00", end: "06:00", ends_next_day: false }] };
   assert.match(validateBusinessHours(hours).join(" "), /día siguiente/);
+});
+
+test("converts legacy opening_hours JSON so existing providers remain visible", () => {
+  const legacy = JSON.stringify({
+    version: 1,
+    timezone: "America/Lima",
+    days: [
+      { day: "monday", enabled: true, periods: [{ opens: "09:00", closes: "13:00" }, { opens: "15:00", closes: "19:00" }] },
+      { day: "tuesday", enabled: false, periods: [] },
+      { day: "wednesday", enabled: false, periods: [] },
+      { day: "thursday", enabled: false, periods: [] },
+      { day: "friday", enabled: false, periods: [] },
+      { day: "saturday", enabled: false, periods: [] },
+      { day: "sunday", enabled: false, periods: [] },
+    ],
+  });
+  const converted = parseLegacyOpeningHours(legacy);
+  assert.equal(converted?.weekly_hours.monday.status, "open");
+  assert.deepEqual(converted?.weekly_hours.monday.intervals, [
+    { start: "09:00", end: "13:00", ends_next_day: false },
+    { start: "15:00", end: "19:00", ends_next_day: false },
+  ]);
+  assert.equal(resolveBusinessHours("", legacy)?.timezone, "America/Lima");
 });

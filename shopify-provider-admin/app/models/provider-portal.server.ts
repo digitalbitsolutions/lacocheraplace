@@ -2,7 +2,7 @@ import { createCookie, redirect } from "@remix-run/node";
 import { createHash, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import db from "../db.server";
-import { assertBusinessHours } from "./business-hours";
+import { assertBusinessHours, resolveBusinessHours } from "./business-hours";
 
 type PortalProfile = {
   displayName: string;
@@ -232,29 +232,63 @@ function profileHandle(applicationHandle: string) {
   return `portal-${applicationHandle}`.slice(0, 250);
 }
 
+async function findProviderProfileByEmail(email: string) {
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!normalizedEmail) return null;
+  const nodes: Array<{ handle: string; fields: Array<{ key: string; value: string | null }> }> = [];
+  let after: string | null = null;
+  do {
+    const data = await providerAdminGraphql<{
+      metaobjects: { nodes: Array<{ handle: string; fields: Array<{ key: string; value: string | null }> }>; pageInfo: { hasNextPage: boolean; endCursor: string | null } };
+    }>(`#graphql
+      query FindProviderProfileByEmail($after: String) {
+        metaobjects(type: "provider_profile", first: 100, after: $after) {
+          nodes { handle fields { key value } }
+          pageInfo { hasNextPage endCursor }
+        }
+      }`, { after });
+    nodes.push(...data.metaobjects.nodes);
+    after = data.metaobjects.pageInfo.hasNextPage ? data.metaobjects.pageInfo.endCursor : null;
+  } while (after);
+  return nodes.find((node) => node.fields.some((field) => field.key === "email" && (field.value || "").trim().toLowerCase() === normalizedEmail)) || null;
+}
+
 async function getProviderAdminAccessToken() {
   const shop = String(process.env.SHOPIFY_SHOP || "").trim();
   const clientId = String(
     process.env.SHOPIFY_CLIENT_ID || process.env.SHOPIFY_API_KEY || "",
   ).trim();
-  const clientSecret = String(process.env.SHOPIFY_API_SECRET || "").trim();
+  const clientSecret = String(
+    process.env.SHOPIFY_CLIENT_SECRET || process.env.SHOPIFY_API_SECRET || "",
+  ).trim();
   if (!shop || !clientId || !clientSecret) return null;
 
   const response = await fetch(`https://${shop}/admin/oauth/access_token`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
       client_id: clientId,
       client_secret: clientSecret,
       grant_type: "client_credentials",
     }),
   });
-  const payload = (await response.json()) as {
+  const rawPayload = await response.text();
+  let payload: {
     access_token?: string;
     error_description?: string;
-  };
+    error?: string;
+  } = {};
+  try {
+    payload = JSON.parse(rawPayload) as typeof payload;
+  } catch {
+    // Keep the response body out of the error: it can contain provider markup.
+  }
   if (!response.ok || !payload.access_token) {
-    throw new Error(payload.error_description || "No se pudo autorizar el portal de proveedores.");
+    throw new Error(
+      payload.error_description ||
+        payload.error ||
+        `Shopify no pudo autorizar el portal de proveedores (HTTP ${response.status}).`,
+    );
   }
   return payload.access_token;
 }
@@ -313,6 +347,8 @@ export type ProviderCatalogProduct = {
   status: string;
   descriptionHtml: string;
   featuredImageUrl: string | null;
+  offerType: "product" | "service";
+  media: Array<{ type: string; status: string; previewUrl: string | null }>;
   variants: Array<{ id: string; title: string; sku: string; price: string }>;
 };
 
@@ -337,12 +373,14 @@ export async function getProviderCatalogVendor(applicationHandle: string) {
 
 function productFromNode(node: {
   id: string; title: string; handle: string; vendor: string; status: string; descriptionHtml: string;
-  featuredImage: { url: string } | null;
-  variants: { nodes: Array<{ id: string; title: string; sku: string | null; price: string }> };
+  featuredImage: { url: string } | null; metafield: { value: string | null } | null;
+  variants: { nodes: Array<{ id: string; title: string; sku: string | null; price: string }> }; media: { nodes: Array<{ mediaContentType: string; status: string; preview: { image: { url: string } | null } | null }> };
 }): ProviderCatalogProduct {
   return {
     id: node.id, title: node.title, handle: node.handle, status: node.status,
     descriptionHtml: node.descriptionHtml, featuredImageUrl: node.featuredImage?.url || null,
+    offerType: node.metafield?.value === "service" ? "service" : "product",
+    media: node.media.nodes.map((media) => ({ type: media.mediaContentType, status: media.status, previewUrl: media.preview?.image?.url || null })),
     variants: node.variants.nodes.map((variant) => ({ ...variant, sku: variant.sku || "" })),
   };
 }
@@ -361,8 +399,8 @@ export async function listProviderCatalogProducts(applicationHandle: string) {
         products(first: 100, query: $query, sortKey: TITLE) {
           nodes {
             id title handle vendor status descriptionHtml
-            featuredImage { url }
-            variants(first: 20) { nodes { id title sku price } }
+            featuredImage { url } metafield(namespace: "lcp", key: "offer_type") { value }
+            variants(first: 20) { nodes { id title sku price } } media(first: 10) { nodes { mediaContentType status preview { image { url } } } }
           }
         }
       }`,
@@ -382,8 +420,8 @@ async function requireProviderCatalogProduct(applicationHandle: string, productI
       query ProviderCatalogProduct($id: ID!) {
         product(id: $id) {
           id title handle vendor status descriptionHtml
-          featuredImage { url }
-          variants(first: 20) { nodes { id title sku price } }
+          featuredImage { url } metafield(namespace: "lcp", key: "offer_type") { value }
+          variants(first: 20) { nodes { id title sku price } } media(first: 10) { nodes { mediaContentType status preview { image { url } } } }
         }
       }`,
     { id: productId },
@@ -395,7 +433,7 @@ async function requireProviderCatalogProduct(applicationHandle: string, productI
 }
 
 export async function createProviderCatalogProduct(applicationHandle: string, input: {
-  title: string; descriptionHtml: string; price: string;
+  title: string; descriptionHtml: string; price: string; offerType: "product" | "service"; media: File[];
 }) {
   const vendor = await getProviderCatalogVendor(applicationHandle);
   const title = input.title.trim();
@@ -410,7 +448,7 @@ export async function createProviderCatalogProduct(applicationHandle: string, in
       mutation CreateProviderProduct($product: ProductCreateInput!) {
         productCreate(product: $product) { product { id variants(first: 1) { nodes { id } } } userErrors { message } }
       }`,
-    { product: { title, descriptionHtml: input.descriptionHtml, vendor, status: "DRAFT" } },
+    { product: { title, descriptionHtml: input.descriptionHtml, vendor, status: "DRAFT", metafields: [{ namespace: "lcp", key: "offer_type", type: "single_line_text_field", value: input.offerType }] } },
   );
   if (created.productCreate.userErrors.length || !created.productCreate.product) {
     throw new Error(created.productCreate.userErrors.map((error) => error.message).join(", ") || "No se pudo crear el producto.");
@@ -430,10 +468,11 @@ export async function createProviderCatalogProduct(applicationHandle: string, in
       throw new Error(priced.productVariantsBulkUpdate.userErrors.map((error) => error.message).join(", "));
     }
   }
+  if (input.media.length) await attachProviderCatalogMedia(applicationHandle, created.productCreate.product.id, input.media);
 }
 
 export async function updateProviderCatalogProduct(applicationHandle: string, input: {
-  id: string; title: string; descriptionHtml: string; status: "DRAFT" | "ACTIVE" | "ARCHIVED"; price: string;
+  id: string; title: string; descriptionHtml: string; status: "DRAFT" | "ACTIVE" | "ARCHIVED"; price: string; offerType: "product" | "service"; media: File[];
 }) {
   const product = await requireProviderCatalogProduct(applicationHandle, input.id);
   const title = input.title.trim();
@@ -448,7 +487,7 @@ export async function updateProviderCatalogProduct(applicationHandle: string, in
       mutation UpdateProviderProduct($product: ProductUpdateInput!) {
         productUpdate(product: $product) { userErrors { message } }
       }`,
-    { product: { id: product.id, title, descriptionHtml: input.descriptionHtml, status: input.status } },
+    { product: { id: product.id, title, descriptionHtml: input.descriptionHtml, status: input.status, metafields: [{ namespace: "lcp", key: "offer_type", type: "single_line_text_field", value: input.offerType }] } },
   );
   if (updated.productUpdate.userErrors.length) throw new Error(updated.productUpdate.userErrors.map((error) => error.message).join(", "));
   const variantId = product.variants[0]?.id;
@@ -464,11 +503,45 @@ export async function updateProviderCatalogProduct(applicationHandle: string, in
     );
     if (priced.productVariantsBulkUpdate.userErrors.length) throw new Error(priced.productVariantsBulkUpdate.userErrors.map((error) => error.message).join(", "));
   }
+  if (input.media.length) await attachProviderCatalogMedia(applicationHandle, product.id, input.media);
+}
+
+export async function deleteProviderCatalogProduct(applicationHandle: string, productId: string) {
+  const product = await requireProviderCatalogProduct(applicationHandle, productId);
+  const result = await providerAdminGraphql<{
+    productDelete: { deletedProductId: string | null; userErrors: Array<{ message: string }> };
+  }>(
+    `#graphql
+      mutation DeleteProviderCatalogProduct($input: ProductDeleteInput!) {
+        productDelete(input: $input) { deletedProductId userErrors { message } }
+      }`,
+    { input: { id: product.id } },
+  );
+  if (result.productDelete.userErrors.length || !result.productDelete.deletedProductId) {
+    throw new Error(result.productDelete.userErrors.map((error) => error.message).join(", ") || "Shopify no pudo eliminar el producto.");
+  }
+}
+
+async function attachProviderCatalogMedia(applicationHandle: string, productId: string, files: File[]) {
+  await requireProviderCatalogProduct(applicationHandle, productId);
+  if (!files.length || files.length > 5) throw new Error("Puedes adjuntar entre 1 y 5 archivos multimedia.");
+  for (const file of files) { const isImage = file.type.startsWith("image/"); const isVideo = file.type.startsWith("video/"); const maxBytes = isVideo ? 1024 * 1024 * 1024 : 20 * 1024 * 1024; if ((!isImage && !isVideo) || file.size < 1 || file.size > maxBytes) throw new Error("Usa imágenes de hasta 20 MB o vídeos de hasta 1 GB compatibles con Shopify."); }
+  const staged = await providerAdminGraphql<{ stagedUploadsCreate: { stagedTargets: Array<{ url: string; resourceUrl: string; parameters: Array<{ name: string; value: string }> }>; userErrors: Array<{ message: string }> } }>(`#graphql
+    mutation StageProviderProductMedia($input: [StagedUploadInput!]!) { stagedUploadsCreate(input: $input) { stagedTargets { url resourceUrl parameters { name value } } userErrors { message } } }`, { input: files.map((file) => ({ resource: file.type.startsWith("video/") ? "VIDEO" : "IMAGE", filename: file.name || "product-media", mimeType: file.type, fileSize: String(file.size), httpMethod: "POST" })) });
+  if (staged.stagedUploadsCreate.userErrors.length) throw new Error(staged.stagedUploadsCreate.userErrors.map((error) => error.message).join(", "));
+  if (staged.stagedUploadsCreate.stagedTargets.length !== files.length) throw new Error("Shopify no pudo preparar todos los archivos.");
+  for (const [index, target] of staged.stagedUploadsCreate.stagedTargets.entries()) { const file = files[index]; const body = new FormData(); target.parameters.forEach(({ name, value }) => body.append(name, value)); body.append("file", file, file.name || "product-media"); if (!(await fetch(target.url, { method: "POST", body })).ok) throw new Error("No se pudo subir un archivo a Shopify."); }
+  const media = await providerAdminGraphql<{ productCreateMedia: { mediaUserErrors: Array<{ message: string }> } }>(`#graphql
+    mutation AddProviderProductMedia($productId: ID!, $media: [CreateMediaInput!]!) { productCreateMedia(productId: $productId, media: $media) { mediaUserErrors { message } } }`, { productId, media: staged.stagedUploadsCreate.stagedTargets.map((target, index) => ({ originalSource: target.resourceUrl, mediaContentType: files[index].type.startsWith("video/") ? "VIDEO" : "IMAGE" })) });
+  if (media.productCreateMedia.mediaUserErrors.length) throw new Error(media.productCreateMedia.mediaUserErrors.map((error) => error.message).join(", "));
 }
 
 function fieldsToProfile(fields: Array<{ key: string; value: string | null }>, email: string): PortalProfile {
   const values = new Map(fields.map((field) => [field.key, field.value || ""]));
   const value = (key: string) => values.get(key) || "";
+  const openingHours = value("opening_hours");
+  const businessHours = value("business_hours");
+  const resolvedBusinessHours = resolveBusinessHours(businessHours, openingHours);
   return {
     displayName: value("display_name"), legalName: value("legal_name"),
     catalogVendorName: value("catalog_vendor_name"), contactName: value("contact_name"),
@@ -476,7 +549,7 @@ function fieldsToProfile(fields: Array<{ key: string; value: string | null }>, e
     addressLine1: value("address_line_1"), addressLine2: value("address_line_2"),
     city: value("city"), postalCode: value("postal_code"), provinceOrRegion: value("province_or_region"),
     country: value("country"), googlePlaceId: value("google_place_id"), latitude: value("latitude"), longitude: value("longitude"),
-    description: value("description"), openingHours: value("opening_hours"), businessHours: value("business_hours"),
+    description: value("description"), openingHours, businessHours: resolvedBusinessHours ? JSON.stringify(resolvedBusinessHours) : businessHours,
     websiteUrl: value("website_url"), logoSourceUrl: value("logo_source_url"),
   };
 }
@@ -524,6 +597,10 @@ export async function saveProviderPortalProfile(
   }
 
   const handle = profileHandle(applicationHandle);
+  const profileForEmail = await findProviderProfileByEmail(email);
+  if (profileForEmail && profileForEmail.handle !== handle) {
+    throw new Error("Ya existe otro perfil de proveedor para este correo, incluso si está archivado.");
+  }
   const fields = [
     ["provider_slug", handle], ["display_name", profile.displayName],
     ["legal_name", profile.legalName], ["catalog_vendor_name", profile.catalogVendorName],

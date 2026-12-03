@@ -124,6 +124,7 @@ export interface ProviderProfileRecord {
   longitude: string;
   serviceCategories: string[];
   description: string;
+  openingHours: string;
   websiteUrl: string;
   businessHours: string;
   status: string;
@@ -297,6 +298,7 @@ function parseProviderProfileNode(node: MetaobjectNode): ProviderProfileRecord {
     longitude: fieldValue(fields, "longitude"),
     serviceCategories: parseListValue(fieldValue(fields, "service_categories")),
     description: fieldValue(fields, "description"),
+    openingHours: fieldValue(fields, "opening_hours"),
     websiteUrl: fieldValue(fields, "website_url"),
     businessHours: fieldValue(fields, "business_hours"),
     status: fieldValue(fields, "status"),
@@ -637,6 +639,10 @@ export async function createProviderApplicationRequest(
   if (existingRequest) {
     throw new Error("Ya existe una solicitud de proveedor para este correo.");
   }
+  const existingProfile = await findProviderProfileByEmail(admin, email);
+  if (existingProfile) {
+    throw new Error("Ya existe un perfil de proveedor para este correo, incluso si está archivado.");
+  }
   const pendingValue = "Pendiente de completar por el proveedor";
   const baseSlug = slugify(email.split("@")[0]) || "proveedor";
 
@@ -792,7 +798,7 @@ export async function findProviderApplicationRequestByEmail(
   return requests.find((request) => request.email.trim().toLowerCase() === normalizedEmail) || null;
 }
 
-export async function listApprovedProviderProfiles(admin: GraphqlAdmin) {
+export async function listProviderProfiles(admin: GraphqlAdmin) {
   await ensureProviderProfileDefinition(admin);
   const nodes: MetaobjectNode[] = [];
   let after: string | null = null;
@@ -829,8 +835,21 @@ export async function listApprovedProviderProfiles(admin: GraphqlAdmin) {
       : null;
   } while (after);
 
-  return nodes
-    .map(parseProviderProfileNode)
+  return nodes.map(parseProviderProfileNode);
+}
+
+export async function findProviderProfileByEmail(
+  admin: GraphqlAdmin,
+  email: string,
+) {
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!normalizedEmail) return null;
+  const profiles = await listProviderProfiles(admin);
+  return profiles.find((profile) => profile.email.trim().toLowerCase() === normalizedEmail) || null;
+}
+
+export async function listApprovedProviderProfiles(admin: GraphqlAdmin) {
+  return (await listProviderProfiles(admin))
     .filter((profile) => profile.status === "approved");
 }
 
@@ -1081,6 +1100,10 @@ export async function approveProviderApplicationRequest(
 ) {
   if (application.status !== "pending") {
     throw new Error("Solo se pueden aprobar solicitudes en estado pendiente.");
+  }
+  const existingProfile = await findProviderProfileByEmail(admin, application.email);
+  if (existingProfile) {
+    throw new Error("No se puede aprobar: ya existe un perfil de proveedor para este correo, incluso si está archivado.");
   }
 
   await updateProviderApplicationRequestStatus(admin, application.id, {
