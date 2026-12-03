@@ -15,7 +15,15 @@ La interfaz usa datos de demostracion mientras no existen metricas operativas.
   (`/provider?view=profile`).
 - El formulario de perfil existente se conserva en la vista de configuracion.
 
-## Verificacion
+## Cierre de despliegue y QA
 
-- npm.cmd run build: correcto.
-- Pendiente QA visual de escritorio y movil antes de desplegar.
+- Compilacion local y de produccion: correctas.
+- Desplegado en `https://admin.lacocheraplace.com` el 2026-12-03.
+- Health check: HTTP 200 despues del reinicio de Passenger.
+- Validado por producto: el dashboard fue recibido y aprobado como la
+  interfaz predeterminada tras el login de proveedor.
+
+## Siguiente evolucion
+
+Sustituir progresivamente los valores de demostracion por metricas reales,
+manteniendo el contrato visual de las tarjetas y paneles.

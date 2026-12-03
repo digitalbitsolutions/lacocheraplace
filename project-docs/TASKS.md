@@ -681,6 +681,11 @@ Evitar bloqueos por credenciales Shopify Admin API y tener recuperacion operativ
 ## Siguiente lote: catálogo y disponibilidad del proveedor (registrado 2026-12-02)
 
 ### Requisitos confirmados
+- [x] El login exclusivo de proveedor abre `/provider` como dashboard
+  predeterminado; no se concede acceso a Shopify Admin (`2026-12-03`).
+- [x] Dashboard de proveedor desplegado y validado: resumen, navegacion y
+  metricas maquetadas de demostracion. Los datos reales se incorporaran por
+  modulos sin cambiar el modelo de productos Shopify (`2026-12-03`).
 - [x] Al crear o editar una oferta desde `/provider/products`, el proveedor elige explícitamente entre `Producto` y `Servicio`. El valor se persiste en el metafield nativo de Shopify `lcp.offer_type`, sin inferirlo por título, vendor o colección (`2026-12-02`).
 - [x] El proveedor puede cargar hasta cinco medios por envío (imágenes o vídeo) al crear o editar una oferta. Se adjuntan como media nativa Shopify al producto propio; la vista muestra galería, miniaturas/indicador de vídeo y estado de procesamiento (`2026-12-02`).
 - [ ] Si el tipo es `Servicio`, el formulario debe permitir definir disponibilidad. La disponibilidad debe calcularse a partir de `business_hours` del `provider_profile`, respetando zona horaria, cierres, franjas partidas y tramos que terminan al día siguiente.
