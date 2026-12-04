@@ -9,6 +9,16 @@ import { getProviderPortalProfile, requireProviderPortalSession, saveProviderPor
 import { noCacheHeaders } from "../utils/no-cache";
 
 async function identity(request: Request) { return usesNativeProviderAccounts() ? requireProviderCustomerSession(request) : requireProviderPortalSession(request); }
+if (typeof document !== "undefined" && !(window as Window & { providerDashboardNavigation?: boolean }).providerDashboardNavigation) {
+  (window as Window & { providerDashboardNavigation?: boolean }).providerDashboardNavigation = true;
+  document.addEventListener("click", (event) => {
+    const target = event.target;
+    const element = target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
+    const item = element?.closest("aside span"); const text = item?.textContent || "";
+    const destination = text.includes("Servicios") ? "/provider/services" : text.includes("Inventario") ? "/provider/inventory" : text.includes("Analit") ? "/provider/analytics" : text.includes("Marketing") ? "/provider/marketing" : null;
+    if (destination) window.location.assign(destination);
+  });
+}
 
 function businessHoursFromNativeFields(data: FormData, country: string) {
   const hasOpenDay = WEEK_DAYS.some((day) => data.get(`businessHours.${day}.open`) === "1");

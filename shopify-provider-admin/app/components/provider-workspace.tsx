@@ -9,7 +9,7 @@ export function ProviderWorkspace({ vendor, active, children, actions }: { vendo
     { label: "Servicios", href: "/provider/services", icon: "♢" },
     { label: "Pedidos", icon: "▣" }, { label: "Reservas", icon: "▦" },
     { label: "Clientes (B2B)", icon: "♟" }, { label: "Inventario", href: "/provider/inventory", icon: "▧" },
-    { label: "Analíticas", icon: "▥" }, { label: "Reseñas", icon: "☆" },
+    { label: "Analíticas", href: "/provider/analytics", icon: "▥" }, { label: "Marketing", href: "/provider/marketing", icon: "⚑" }, { label: "Reseñas", icon: "☆" },
   ].map((item) => ({ ...item, active: item.label === active }));
   return <main style={shell}><header style={topbar}><strong style={{ fontSize: 20 }}>🚗 La Cochera Place <small style={{ fontWeight: 400 }}>· Portal del Proveedor</small></strong><div style={searchBar}>⌕　Buscar en La Cochera Place... <span>Ctrl K</span></div><span>◉　?　│　<span style={avatar}>TP</span> {vendor}</span></header><aside style={sidebar}>{items.map((item) => item.href ? <Link key={item.label} to={item.href} style={item.active ? activeNav : nav}>{item.icon}　{item.label}</Link> : <span key={item.label} style={nav}>{item.icon}　{item.label}</span>)}<Link to="/provider?view=profile" style={{ ...nav, marginTop: "auto" }}>⚙　Configuración</Link></aside><section style={content}><header style={pageHeader}>{children}{actions}</header></section></main>;
 }
