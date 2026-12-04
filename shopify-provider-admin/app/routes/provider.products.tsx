@@ -39,6 +39,15 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
 const VIEWS = [["all", "Todos"], ["ACTIVE", "Activos"], ["DRAFT", "Borradores"], ["ARCHIVED", "Archivados"]] as const;
 const labelFor: Record<string, string> = { ACTIVE: "Activo", DRAFT: "Borrador", ARCHIVED: "Archivado" };
+if (typeof document !== "undefined" && !(window as Window & { providerProductsServiceLink?: boolean }).providerProductsServiceLink) {
+  (window as Window & { providerProductsServiceLink?: boolean }).providerProductsServiceLink = true;
+  document.addEventListener("click", (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const item = target.closest("aside span");
+    if (item?.textContent?.includes("Servicios")) window.location.assign("/provider/services");
+  });
+}
 export default function ProviderProducts() {
   const { vendor, products } = useLoaderData<typeof loader>(); const result = useActionData<typeof action>();
   const [view, setView] = useState<(typeof VIEWS)[number][0]>("all"); const [query, setQuery] = useState(""); const [createOpen, setCreateOpen] = useState(false); const [editingId, setEditingId] = useState<string | null>(null); const [deleting, setDeleting] = useState<{id:string;title:string}|null>(null);
