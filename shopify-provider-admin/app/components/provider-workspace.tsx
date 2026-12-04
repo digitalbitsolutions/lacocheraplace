@@ -2,6 +2,14 @@ import type { CSSProperties, ReactNode } from "react";
 import { Link } from "@remix-run/react";
 
 type NavigationItem = { label: string; href?: string; icon: string; active?: boolean };
+if (typeof document !== "undefined" && !(window as Window & { providerSettingsLink?: boolean }).providerSettingsLink) {
+  (window as Window & { providerSettingsLink?: boolean }).providerSettingsLink = true;
+  document.addEventListener("click", (event) => {
+    const target = event.target instanceof Element ? event.target : event.target instanceof Node ? event.target.parentElement : null;
+    const link = target?.closest('a[href="/provider?view=profile"]');
+    if (link) { event.preventDefault(); window.location.assign("/provider/settings"); }
+  });
+}
 export function ProviderWorkspace({ vendor, active, children, actions }: { vendor: string; active: string; children: ReactNode; actions?: ReactNode }) {
   const items: NavigationItem[] = [
     { label: "Inicio", href: "/provider", icon: "⌂" },
