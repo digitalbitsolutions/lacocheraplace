@@ -8,6 +8,8 @@ estructura visual aprobada para gestionar este tipo de oferta.
 ## Implementación
 
 - Nueva ruta protegida: `/provider/services`.
+- Normalizada sobre `ProviderWorkspace`: navegación global y estilos compartidos
+  con Productos, Inventario, Analíticas y Marketing.
 - Lista únicamente las ofertas reales del proveedor cuyo tipo es `service`.
 - La tabla muestra información disponible actualmente: imagen, título, SKU,
   estado y precio desde Shopify.
