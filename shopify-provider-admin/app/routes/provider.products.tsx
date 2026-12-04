@@ -43,8 +43,8 @@ if (typeof document !== "undefined" && !(window as Window & { providerProductsSe
   (window as Window & { providerProductsServiceLink?: boolean }).providerProductsServiceLink = true;
   document.addEventListener("click", (event) => {
     const target = event.target;
-    if (!(target instanceof Element)) return;
-    const item = target.closest("aside span");
+    const element = target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
+    const item = element?.closest("aside span");
     const destination = item?.textContent?.includes("Servicios") ? "/provider/services" : item?.textContent?.includes("Inventario") ? "/provider/inventory" : null;
     if (destination) window.location.assign(destination);
   });
