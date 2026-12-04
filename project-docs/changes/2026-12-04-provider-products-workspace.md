@@ -13,6 +13,7 @@ panel de La Cochera Place.
 - La tabla conserva las ofertas reales autorizadas del proveedor: título,
   imagen principal, SKU, estado, precio, tipo y cantidad de medios.
 - El acceso Servicios desde el menú de Productos dirige a `/provider/services`.
+- El acceso Inventario desde el menú de Productos dirige a `/provider/inventory`.
 - Se mantienen los flujos nativos ya existentes: crear producto como borrador,
   editar producto Shopify y eliminarlo con confirmación.
 - Se añadieron tarjetas de estado del catálogo, resumen, canales de venta,

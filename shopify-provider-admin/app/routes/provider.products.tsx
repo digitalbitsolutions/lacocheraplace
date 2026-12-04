@@ -45,7 +45,8 @@ if (typeof document !== "undefined" && !(window as Window & { providerProductsSe
     const target = event.target;
     if (!(target instanceof Element)) return;
     const item = target.closest("aside span");
-    if (item?.textContent?.includes("Servicios")) window.location.assign("/provider/services");
+    const destination = item?.textContent?.includes("Servicios") ? "/provider/services" : item?.textContent?.includes("Inventario") ? "/provider/inventory" : null;
+    if (destination) window.location.assign(destination);
   });
 }
 export default function ProviderProducts() {
