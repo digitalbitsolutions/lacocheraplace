@@ -12,7 +12,9 @@ if (typeof document !== "undefined" && !(window as Window & { providerSettingsHo
   (window as Window & { providerSettingsHoursLink?: boolean }).providerSettingsHoursLink = true;
   document.addEventListener("click", (event) => {
     const target = event.target instanceof Element ? event.target : event.target instanceof Node ? event.target.parentElement : null;
-    if (target?.closest("button")?.textContent?.includes("Horario de atención")) window.location.assign("/provider/settings/hours");
+    const text = target?.closest("button")?.textContent || "";
+    if (text.includes("Horario de atención")) window.location.assign("/provider/settings/hours");
+    if (text.includes("Ubicación y cobertura")) window.location.assign("/provider/settings/location");
   });
 }
 export const loader=async({request}:LoaderFunctionArgs)=>{const s=await identity(request);return json({vendor:await getProviderPortalProfile(s.applicationHandle,s.email),email:s.email},{headers:noCacheHeaders()});};
