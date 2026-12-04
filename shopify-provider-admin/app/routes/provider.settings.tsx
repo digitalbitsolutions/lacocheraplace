@@ -7,6 +7,13 @@ import { requireProviderCustomerSession, usesNativeProviderAccounts } from "../m
 import { noCacheHeaders } from "../utils/no-cache";
 async function identity(request:Request){return usesNativeProviderAccounts()?requireProviderCustomerSession(request):requireProviderPortalSession(request);}
 const v=(d:FormData,k:string)=>String(d.get(k)||"").trim();
+if (typeof document !== "undefined" && !(window as Window & { providerSettingsShippingLink?: boolean }).providerSettingsShippingLink) {
+  (window as Window & { providerSettingsShippingLink?: boolean }).providerSettingsShippingLink = true;
+  document.addEventListener("click", (event) => {
+    const target = event.target instanceof Element ? event.target : event.target instanceof Node ? event.target.parentElement : null;
+    if (target?.closest("aside span")?.textContent?.includes("Envíos y recogida")) window.location.assign("/provider/settings/shipping");
+  });
+}
 export const loader=async({request}:LoaderFunctionArgs)=>{const s=await identity(request);return json({profile:await getProviderPortalProfile(s.applicationHandle,s.email),email:s.email},{headers:noCacheHeaders()});};
 export const action=async({request}:ActionFunctionArgs)=>{const s=await identity(request),d=await request.formData();try{const p=await getProviderPortalProfile(s.applicationHandle,s.email);await saveProviderPortalProfile(s.applicationHandle,s.email,{...p,email:s.email,displayName:v(d,"displayName"),description:v(d,"description"),phone:v(d,"phone"),whatsapp:v(d,"whatsapp"),websiteUrl:v(d,"websiteUrl"),legalName:v(d,"legalName"),catalogVendorName:v(d,"catalogVendorName")});return json({ok:"Configuración guardada."});}catch(e){return json({error:e instanceof Error?e.message:"No se pudo guardar."},{status:400});}};
 const sections=["Envíos y recogida","Pagos y facturación","Usuarios y permisos","Notificaciones","Integraciones","Preferencias de la tienda"];
