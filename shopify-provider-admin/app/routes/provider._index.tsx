@@ -18,6 +18,7 @@ if (typeof document !== "undefined" && !(window as Window & { providerDashboardN
     const destination = text.includes("Servicios") ? "/provider/services" : text.includes("Inventario") ? "/provider/inventory" : text.includes("Analit") ? "/provider/analytics" : text.includes("Marketing") ? "/provider/marketing" : null;
     if (destination) window.location.assign(destination);
   });
+  document.querySelectorAll("aside span").forEach((item) => { if (item.textContent?.includes("Pedidos") || item.textContent?.includes("Marketing")) (item as HTMLElement).style.display = "none"; });
 }
 
 function businessHoursFromNativeFields(data: FormData, country: string) {
